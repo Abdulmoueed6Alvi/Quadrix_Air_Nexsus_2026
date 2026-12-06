@@ -23,6 +23,24 @@ export async function uploadFile(file, maxMb = 10) {
   return j.secure_url
 }
 
+// save a file to the user's computer (falls back to opening it if the host blocks direct download)
+export async function downloadFile(url, name) {
+  const filename = (name || url.split('/').pop().split('?')[0] || 'download').replace(/[\\/:*?"<>|]/g, '_')
+  try {
+    const r = await fetch(url)
+    if (!r.ok) throw new Error(String(r.status))
+    const blob = await r.blob()
+    const href = URL.createObjectURL(blob)
+    const a = Object.assign(document.createElement('a'), { href, download: filename })
+    document.body.appendChild(a); a.click(); a.remove()
+    setTimeout(() => URL.revokeObjectURL(href), 10_000)
+  } catch {
+    // Cloudinary can force a download with the fl_attachment flag
+    const forced = url.includes('res.cloudinary.com') ? url.replace('/upload/', '/upload/fl_attachment/') : url
+    window.open(forced, '_blank', 'noopener')
+  }
+}
+
 export const fmtDate = (d) => (d ? new Date(d).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '-')
 export const fmtDuration = (ms) => {
   const m = Math.round((ms || 0) / 60000)

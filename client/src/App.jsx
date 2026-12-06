@@ -51,7 +51,7 @@ export default function App() {
           <Route path="session/:id" element={<SessionRoom />} />
           <Route path="attend" element={<Only roles={['student']}><Attend /></Only>} />
           <Route path="attend/:token" element={<Only roles={['student']}><Attend /></Only>} />
-          <Route path="groups" element={<Only roles={['admin', 'faculty']}><Groups /></Only>} />
+          <Route path="groups" element={<Groups />} />
           <Route path="my-reports" element={<Only roles={['faculty']}><MyReports /></Only>} />
           <Route path="admin/users" element={<Only roles={['admin']}><AdminUsers /></Only>} />
           <Route path="admin/domains" element={<Only roles={['admin']}><AdminDomains /></Only>} />

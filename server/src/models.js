@@ -1,7 +1,10 @@
 import mongoose from 'mongoose'
+import { encString } from './crypto.js'
 
 const { Schema, model } = mongoose
 const ref = (m, extra = {}) => ({ type: Schema.Types.ObjectId, ref: m, ...extra })
+// encrypted fields are decrypted when a document is sent as JSON
+const readable = { toJSON: { getters: true }, toObject: { getters: true }, id: false }
 
 export const User = model('User', new Schema({
   uid: { type: String, unique: true, sparse: true },
@@ -90,18 +93,18 @@ export const Message = model('Message', new Schema({
   session: ref('Session'),
   sender: ref('User', { required: true }),
   senderName: String,
-  text: { type: String, required: true },
+  text: encString({ required: true }),
   deleted: { type: Boolean, default: false },
-}, { timestamps: true }))
+}, { timestamps: true, ...readable }))
 
 export const Question = model('Question', new Schema({
   session: ref('Session', { required: true, index: true }),
   class: ref('Class', { required: true }),
   student: ref('User', { required: true }),
   studentName: String,
-  text: { type: String, required: true },
+  text: encString({ required: true }),
   answered: { type: Boolean, default: false },
-}, { timestamps: true }))
+}, { timestamps: true, ...readable }))
 
 export const Report = model('Report', new Schema({
   type: { type: String, enum: ['student', 'message'], required: true },
@@ -114,20 +117,25 @@ export const Report = model('Report', new Schema({
   // exact copy of the message as it was when reported (stays even if the message is later deleted)
   evidence: {
     messageId: ref('Message'),
-    text: String,
+    text: encString(),
     sender: ref('User'),
     senderName: String,
     sentAt: Date,
-    context: [{ senderName: String, text: String, sentAt: Date }],
+    context: [new Schema({ senderName: String, text: encString(), sentAt: Date }, { _id: false, ...readable })],
   },
   status: { type: String, enum: ['submitted', 'under_review', 'resolved', 'dismissed'], default: 'submitted' },
   actions: [{ by: ref('User'), action: String, note: String, at: { type: Date, default: Date.now } }],
   views: [{ by: ref('User'), at: { type: Date, default: Date.now } }],
-}, { timestamps: true }))
+}, { timestamps: true, ...readable }))
 
+// kind 'faculty': admin-created institutional group (only admins / managers post)
+// kind 'class': created by a class teacher for their students; every member can post
 export const Group = model('Group', new Schema({
   name: { type: String, required: true },
   description: String,
+  kind: { type: String, enum: ['faculty', 'class'], default: 'faculty' },
+  class: ref('Class'),
+  joinable: { type: Boolean, default: false }, // enrolled students may join by themselves
   members: [ref('User')],
   managers: [ref('User')],
   createdBy: ref('User'),
@@ -137,10 +145,23 @@ export const GroupMessage = model('GroupMessage', new Schema({
   group: ref('Group', { required: true, index: true }),
   sender: ref('User', { required: true }),
   senderName: String,
-  text: String,
-  attachmentUrl: String,
-  attachmentName: String,
-}, { timestamps: true }))
+  senderRole: String,
+  text: encString(),
+  attachmentUrl: encString(),
+  attachmentName: encString(),
+  deleted: { type: Boolean, default: false },
+  deletedBy: ref('User'),
+}, { timestamps: true, ...readable }))
+
+// in-app notifications (also pushed live over the socket)
+export const Notification = model('Notification', new Schema({
+  user: ref('User', { required: true, index: true }),
+  kind: String,
+  title: { type: String, required: true },
+  body: encString(),
+  link: String,
+  read: { type: Boolean, default: false },
+}, { timestamps: true, ...readable }))
 
 export const Audit = model('Audit', new Schema({
   actor: ref('User'),

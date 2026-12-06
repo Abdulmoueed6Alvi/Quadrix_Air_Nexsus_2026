@@ -4,6 +4,10 @@ import { z } from 'zod'
 import { GoogleGenAI } from '@google/genai'
 import { Attendance, AttendanceWindow, Class, Enrollment, Message, Participation, Question, Resource, Session, User } from '../models.js'
 import { audit, authenticate, HttpError, needUser, parse, role } from '../util.js'
+import { notify } from '../notify.js'
+import { notifyLive } from '../socket.js'
+
+const studentsOf = (classId) => Enrollment.distinct('student', { class: classId, status: 'enrolled' })
 
 const r = Router()
 r.use(authenticate, needUser)
@@ -130,10 +134,15 @@ r.get('/classes/:id/sessions', async (req, res) => {
 })
 
 r.post('/classes/:id/sessions', role('faculty'), async (req, res) => {
-  ownerOnly(await classAccess(req.user, req.params.id))
+  const a = await classAccess(req.user, req.params.id)
+  ownerOnly(a)
   const body = parse(z.object({ title: z.string().trim().min(2).max(120), startsAt: z.coerce.date() }), req.body)
   const s = await Session.create({ ...body, class: req.params.id })
   await audit(req.user, 'session.create', 'Session', { id: s._id, class: req.params.id })
+  await notify(io(req), await studentsOf(a.cls._id), {
+    kind: 'session', title: `New session in ${a.cls.title}`,
+    body: `${s.title} · ${s.startsAt.toUTCString().slice(0, 22)} UTC`, link: `/classes/${a.cls._id}`,
+  })
   res.status(201).json(s)
 })
 
@@ -157,9 +166,11 @@ r.post('/sessions/:id/start', role('faculty'), async (req, res) => {
   const a = await sessionAccess(req.user, req.params.id)
   ownerOnly(a)
   if (a.session.status === 'ended') throw new HttpError(400, 'Session already ended')
+  const wasLive = a.session.status === 'live'
   a.session.status = 'live'
   a.session.startedAt ||= new Date()
   await a.session.save()
+  if (!wasLive) await notifyLive(io(req), a.session, a.cls)
   io(req)?.to('session:' + a.session._id).emit('session:status', { status: 'live' })
   res.json(a.session)
 })
@@ -304,7 +315,8 @@ r.get('/classes/:id/resources', async (req, res) => {
   res.json(await Resource.find({ class: req.params.id }).sort({ createdAt: -1 }))
 })
 r.post('/classes/:id/resources', role('faculty'), async (req, res) => {
-  ownerOnly(await classAccess(req.user, req.params.id))
+  const a = await classAccess(req.user, req.params.id)
+  ownerOnly(a)
   const body = parse(z.object({
     title: z.string().trim().min(1).max(120),
     topic: z.string().trim().max(80).optional(),
@@ -312,6 +324,7 @@ r.post('/classes/:id/resources', role('faculty'), async (req, res) => {
     kind: z.string().max(20).optional(),
   }), req.body)
   const doc = await Resource.create({ ...body, class: req.params.id, uploadedBy: req.user._id })
+  await notify(io(req), await studentsOf(a.cls._id), { kind: 'resource', title: `New resource in ${a.cls.title}`, body: doc.title, link: `/classes/${a.cls._id}?tab=resources` })
   res.status(201).json(doc)
 })
 r.delete('/classes/:id/resources/:rid', role('faculty'), async (req, res) => {

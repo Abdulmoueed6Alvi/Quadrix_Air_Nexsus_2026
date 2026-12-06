@@ -1,7 +1,15 @@
 // Realtime: live classroom (chat, questions, hand raise, join/leave log, WebRTC signaling) and faculty groups.
 import { Server } from 'socket.io'
-import { Class, Enrollment, Group, Message, Participation, Question, Session } from './models.js'
+import { Class, Enrollment, Message, Participation, Question, Session } from './models.js'
+import { notify, userRoom } from './notify.js'
+import { groupFor } from './routes/groups.js'
 import { verifyAndLoad } from './util.js'
+
+// tell enrolled students that a class has gone live
+export async function notifyLive(io, session, cls) {
+  const students = await Enrollment.distinct('student', { class: cls._id, status: 'enrolled' })
+  await notify(io, students, { kind: 'session-live', title: `${cls.title} is live now`, body: session.title, link: `/session/${session._id}` })
+}
 
 const hands = new Map() // sessionId -> Map(uid -> { uid, name, at })
 const roomOf = (id) => 'session:' + id
@@ -44,6 +52,7 @@ export function attachSocket(httpServer, allowedOrigins) {
 
   io.on('connection', (socket) => {
     const user = socket.data.user
+    socket.join(userRoom(user._id)) // personal room for notifications
     const ok = (ack, extra = {}) => ack?.({ ok: true, ...extra })
     const fail = (ack, e) => ack?.({ ok: false, error: e.message || String(e) })
 
@@ -67,6 +76,7 @@ export function attachSocket(httpServer, allowedOrigins) {
           session.status = 'live'
           session.startedAt = new Date()
           await session.save()
+          notifyLive(io, session, cls).catch(() => {})
         }
 
         await leaveSession(socket)
@@ -159,12 +169,10 @@ export function attachSocket(httpServer, allowedOrigins) {
       ok(ack)
     })
 
-    /* ---------- faculty groups ---------- */
+    /* ---------- groups (faculty and class) ---------- */
     socket.on('group:join', async ({ groupId } = {}, ack) => {
       try {
-        const g = await Group.findById(groupId)
-        const member = g && (user.role === 'admin' || [...g.members, ...g.managers].some((x) => String(x) === String(user._id)))
-        if (!member) throw new Error('You are not a member of this group')
+        await groupFor(user, groupId)
         socket.join('group:' + groupId)
         ok(ack)
       } catch (e) { fail(ack, e) }

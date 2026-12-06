@@ -4,6 +4,7 @@ import { BookOpen, ClipboardList, Flag, GraduationCap, LayoutDashboard, LogOut, 
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { useAuth } from '@/lib/auth'
+import NotificationBell from '@/components/Notifications'
 
 const nav = {
   admin: [
@@ -11,19 +12,20 @@ const nav = {
     { to: '/admin/users', label: 'Users', icon: Users },
     { to: '/admin/domains', label: 'Email domains', icon: Globe },
     { to: '/classes', label: 'Classes', icon: BookOpen },
-    { to: '/groups', label: 'Faculty groups', icon: MessagesSquare },
+    { to: '/groups', label: 'Groups', icon: MessagesSquare },
     { to: '/admin/reports', label: 'Reports', icon: Flag },
     { to: '/admin/audit', label: 'Audit trail', icon: ScrollText },
   ],
   faculty: [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
     { to: '/classes', label: 'My classes', icon: BookOpen },
-    { to: '/groups', label: 'Faculty groups', icon: MessagesSquare },
+    { to: '/groups', label: 'Groups', icon: MessagesSquare },
     { to: '/my-reports', label: 'My reports', icon: Flag },
   ],
   student: [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
     { to: '/classes', label: 'My classes', icon: BookOpen },
+    { to: '/groups', label: 'Class groups', icon: MessagesSquare },
     { to: '/attend', label: 'Mark attendance', icon: ClipboardList },
   ],
 }
@@ -41,6 +43,18 @@ function NavItems({ role, onClick }) {
   )
 }
 
+function useDesktop() {
+  const q = '(min-width: 1024px)'
+  const [m, setM] = useState(() => window.matchMedia(q).matches)
+  useEffect(() => {
+    const mq = window.matchMedia(q)
+    const on = () => setM(mq.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  return m
+}
+
 function useDark() {
   const [dark, setDark] = useState(() => localStorage.getItem('theme') === 'dark')
   useEffect(() => {
@@ -54,6 +68,7 @@ export default function Layout() {
   const { user, logout } = useAuth()
   const [open, setOpen] = useState(false)
   const [dark, setDark] = useDark()
+  const desktop = useDesktop()
   const loc = useLocation()
   const fullBleed = loc.pathname.startsWith('/session/')
 
@@ -73,6 +88,7 @@ export default function Layout() {
         <p className="truncate text-xs text-muted-foreground">{user.email}</p>
       </div>
       <div className="flex gap-2">
+        {desktop && <NotificationBell />}
         <Button variant="outline" size="icon" aria-label="Toggle dark mode" onClick={() => setDark(!dark)}>{dark ? <Sun /> : <Moon />}</Button>
         <Button variant="outline" className="flex-1" onClick={logout}><LogOut /> Sign out</Button>
       </div>
@@ -88,6 +104,8 @@ export default function Layout() {
       </aside>
       <header className="sticky top-0 z-20 flex items-center justify-between border-b bg-card/90 px-4 py-2 backdrop-blur lg:hidden">
         {brand}
+        <div className="flex items-center gap-1">
+        {!desktop && <NotificationBell />}
         <Sheet open={open} onOpenChange={setOpen}>
           <SheetTrigger asChild><Button variant="ghost" size="icon" aria-label="Open menu"><Menu /></Button></SheetTrigger>
           <SheetContent side="left" className="flex w-72 flex-col gap-6 p-4">
@@ -97,6 +115,7 @@ export default function Layout() {
             {footer}
           </SheetContent>
         </Sheet>
+        </div>
       </header>
       <main className={`lg:pl-64 ${fullBleed ? '' : 'p-4 md:p-8'}`}>
         <div className={fullBleed ? '' : 'mx-auto max-w-6xl'}><Outlet /></div>

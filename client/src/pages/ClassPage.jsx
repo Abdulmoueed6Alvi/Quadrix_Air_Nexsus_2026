@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { CalendarPlus, Copy, Download, FileText, Loader2, Sparkles, Trash2, Upload, UserMinus, UserPlus, Video } from 'lucide-react'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { CalendarPlus, Copy, Download, FileText, Loader2, Sparkles, Trash2, Upload, UserMinus, UserPlus, Users, Video } from 'lucide-react'
 import { toast } from 'sonner'
-import { api, errMsg, fmtDate, uploadFile } from '@/lib/api'
+import { api, downloadFile, errMsg, fmtDate, uploadFile } from '@/lib/api'
 import { attendancePdf } from '@/lib/pdf'
 import { useApi } from '@/lib/hooks'
 import { useAuth } from '@/lib/auth'
@@ -112,7 +112,10 @@ function Resources({ cls, isOwner }) {
               {list.map((r) => (
                 <Card key={r._id}><CardContent className="flex items-center justify-between gap-2 p-3">
                   <a href={r.url} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-2 hover:underline"><FileText className="size-4 shrink-0" /><span className="truncate">{r.title}</span></a>
-                  {isOwner && <Button variant="ghost" size="icon" aria-label="Delete resource" onClick={() => remove(r._id)}><Trash2 /></Button>}
+                  <span className="flex shrink-0">
+                    <Button variant="ghost" size="icon" aria-label={`Download ${r.title}`} title="Download" onClick={() => downloadFile(r.url, r.title.toLowerCase().endsWith('.pdf') || r.kind !== 'pdf' ? r.title : r.title + '.pdf')}><Download /></Button>
+                    {isOwner && <Button variant="ghost" size="icon" aria-label="Delete resource" onClick={() => remove(r._id)}><Trash2 /></Button>}
+                  </span>
                 </CardContent></Card>
               ))}
             </div>
@@ -232,9 +235,41 @@ function Roster({ cls, isOwner, isAdmin }) {
   )
 }
 
+function ClassGroups({ cls, isOwner }) {
+  const { user } = useAuth()
+  const { data, loading } = useApi(`/groups?class=${cls._id}`)
+  const discover = useApi(user.role === 'student' ? '/groups/discover' : null, { skip: user.role !== 'student' })
+  const open = (discover.data || []).filter((g) => g.class?._id === cls._id)
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground">Private discussion groups for this class. Members can send messages and files.</p>
+        <Button asChild variant={isOwner ? 'default' : 'outline'}><Link to="/groups">{isOwner ? 'Create or manage groups' : 'Open groups'}</Link></Button>
+      </div>
+      {loading ? <Loading /> : !data?.length && !open.length ? <Empty icon={Users} title="No groups for this class yet" text={isOwner ? 'Create a group from the Groups page.' : 'Your teacher has not added you to a group yet.'} /> : (
+        <div className="grid gap-2 md:grid-cols-2">
+          {(data || []).map((g) => (
+            <Card key={g._id}><CardContent className="flex items-center justify-between gap-2 p-3">
+              <div className="min-w-0"><p className="truncate font-medium">{g.name}</p><p className="text-xs text-muted-foreground">{g.members.length} members</p></div>
+              <Button asChild size="sm"><Link to={`/groups?g=${g._id}`}>Open</Link></Button>
+            </CardContent></Card>
+          ))}
+          {open.map((g) => (
+            <Card key={g._id}><CardContent className="flex items-center justify-between gap-2 p-3">
+              <div className="min-w-0"><p className="truncate font-medium">{g.name}</p><p className="text-xs text-muted-foreground">Open to join · {g.memberCount} members</p></div>
+              <Button asChild size="sm" variant="outline"><Link to="/groups">Join</Link></Button>
+            </CardContent></Card>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function ClassPage() {
   const { id } = useParams()
   const { user } = useAuth()
+  const [params, setParams] = useSearchParams()
   const { data: cls, loading, error, reload } = useApi(`/classes/${id}`)
   if (loading) return <Loading />
   if (error) return <ErrorBox error={error} onRetry={reload} />
@@ -249,15 +284,17 @@ export default function ClassPage() {
           </Button>
         )}
       </PageHeader>
-      <Tabs defaultValue="sessions">
+      <Tabs value={params.get('tab') || 'sessions'} onValueChange={(t) => setParams({ tab: t }, { replace: true })}>
         <TabsList className="mb-4 flex-wrap">
           <TabsTrigger value="sessions">Sessions</TabsTrigger>
           <TabsTrigger value="resources">Resources</TabsTrigger>
+          <TabsTrigger value="groups">Groups</TabsTrigger>
           <TabsTrigger value="attendance">Attendance</TabsTrigger>
           {staff && <TabsTrigger value="roster">Students</TabsTrigger>}
         </TabsList>
         <TabsContent value="sessions"><Sessions cls={cls} isOwner={isOwner} /></TabsContent>
         <TabsContent value="resources"><Resources cls={cls} isOwner={isOwner} /></TabsContent>
+        <TabsContent value="groups"><ClassGroups cls={cls} isOwner={isOwner} /></TabsContent>
         <TabsContent value="attendance">{staff ? <AttendanceStaff cls={cls} /> : <AttendanceStudent cls={cls} />}</TabsContent>
         {staff && <TabsContent value="roster"><Roster cls={cls} isOwner={isOwner} isAdmin={user.role === 'admin'} /></TabsContent>}
       </Tabs>
