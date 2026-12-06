@@ -351,8 +351,8 @@ function LiveClass({ session, onStatus }) {
 
       {/* bottom control bar */}
       <div className="flex items-center gap-3 px-3 py-3 sm:px-5">
-        <div className="hidden min-w-0 flex-1 text-sm md:block"><span className="font-semibold tabular-nums">{clock}</span><span className="mx-2 text-white/40">|</span><span className="truncate text-white/80">{session.title}</span></div>
-        <div className="flex flex-1 items-center justify-center gap-2 md:flex-none sm:gap-3">
+        <div className="hidden min-w-0 flex-1 items-center overflow-hidden text-sm whitespace-nowrap xl:flex"><span className="shrink-0 font-semibold tabular-nums">{clock}</span><span className="mx-2 shrink-0 text-white/40">|</span><span className="min-w-0 truncate text-white/80">{session.title}</span></div>
+        <div className="flex flex-1 items-center justify-center gap-2 sm:gap-3 xl:flex-none">
           <Ctl label={mic ? 'Turn microphone off' : !canSpeak ? 'Raise your hand to unlock the microphone' : 'Turn microphone on'} off={!mic} pressed={mic}
             disabled={!local?.getAudioTracks().length || (!canSpeak && !mic)} onClick={() => { setTrack('audio', !mic); setMic(!mic) }}>{mic ? <Mic /> : <MicOff />}</Ctl>
           <Ctl label={cam ? 'Turn camera off' : 'Turn camera on'} off={!cam} pressed={cam} disabled={!local?.getVideoTracks().length} onClick={() => { setTrack('video', !cam); setCam(!cam) }}>{cam ? <Video /> : <VideoOff />}</Ctl>
@@ -368,7 +368,7 @@ function LiveClass({ session, onStatus }) {
             <PhoneOff className="size-5" /><span className="hidden sm:inline">Leave</span>
           </button>
         </div>
-        <div className="hidden flex-1 md:block" />
+        <div className="hidden flex-1 xl:block" />
       </div>
       {role === 'student' && !canSpeak && <p className="-mt-1 pb-2 text-center text-xs text-white/60">Your microphone unlocks when the teacher accepts your raised hand.</p>}
     </div>
