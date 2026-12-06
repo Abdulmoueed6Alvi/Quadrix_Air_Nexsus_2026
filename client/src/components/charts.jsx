@@ -1,6 +1,6 @@
 // Attendance charts (plain SVG). Present = green, Late = amber, Absent = red in both themes (validated palettes in index.css).
 // Every chart has a legend, a hover tooltip and a "table" view so identity never depends on colour alone.
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { BarChart3, Table2, TrendingUp } from 'lucide-react'
 import { cn } from 'cn'
 import { byClass, trend } from '@/lib/attendance'
@@ -42,6 +42,18 @@ function ChartFrame({ title, icon: Icon, legend, table, children, className }) {
   )
 }
 
+// measured pixel width so 1 SVG unit = 1px (text never scales up on wide screens)
+function useWidth(ref, ready) {
+  const [w, setW] = useState(0)
+  useEffect(() => {
+    if (!ref.current) return
+    const ro = new ResizeObserver(([e]) => setW(Math.floor(e.contentRect.width)))
+    ro.observe(ref.current)
+    return () => ro.disconnect()
+  }, [ref, ready])
+  return w
+}
+
 const ROUND_TOP = (x, y, w, h, r = 4) => {
   if (h <= 0) return ''
   const rr = Math.min(r, w / 2, h)
@@ -53,7 +65,8 @@ export function AttendanceBars({ rows, data: given, height = 220 }) {
   const data = useMemo(() => given || byClass(rows || []), [given, rows])
   const box = useRef(null)
   const [tip, setTip] = useState(null)
-  const W = Math.max(320, data.length * 112), H = height, L = 34, B = 34, T = 14
+  const bw0 = useWidth(box, data.length > 0)
+  const W = Math.max(320, bw0, data.length * 112), H = height, L = 34, B = 34, T = 14
   const plotW = W - L - 8, plotH = H - B - T
   const group = plotW / Math.max(1, data.length), bw = Math.min(22, (group - 24) / 3)
   const y = (v) => T + plotH - (v / 100) * plotH
@@ -69,7 +82,7 @@ export function AttendanceBars({ rows, data: given, height = 220 }) {
     <ChartFrame title="Attendance by class" icon={BarChart3} legend={<Legend items={SERIES} />} table={table}>
       {!data.length ? <p className="py-10 text-center text-sm text-muted-foreground">No attendance has been recorded for these filters.</p> : (
         <div ref={box} className="relative overflow-x-auto" onMouseLeave={() => setTip(null)}>
-          <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full min-w-[320px]" role="img" aria-label={`Attendance by class: ${data.map((d) => `${d.title} present ${d.presentPct}%, late ${d.latePct}%, absent ${d.absentPct}%`).join('; ')}`}>
+          <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block max-w-none" role="img" aria-label={`Attendance by class: ${data.map((d) => `${d.title} present ${d.presentPct}%, late ${d.latePct}%, absent ${d.absentPct}%`).join('; ')}`}>
             {[0, 25, 50, 75, 100].map((v) => <g key={v}><line x1={L} x2={W - 8} y1={y(v)} y2={y(v)} stroke="var(--border)" strokeWidth="1" /><text x={L - 6} y={y(v) + 4} textAnchor="end" fontSize="10" fill="var(--muted-foreground)">{v}%</text></g>)}
             {data.map((d, i) => {
               const gx = L + i * group + (group - (bw * 3 + 4)) / 2
@@ -103,7 +116,8 @@ export function AttendanceTrend({ rows, points: given, threshold = 75, height = 
   const pts = useMemo(() => given || trend(rows || []), [given, rows])
   const box = useRef(null)
   const [hover, setHover] = useState(null)
-  const W = Math.max(320, pts.length * 64), H = height, L = 34, R = 12, B = 34, T = 14
+  const bw0 = useWidth(box, pts.length > 0)
+  const W = Math.max(320, bw0, pts.length * 64), H = height, L = 34, R = 12, B = 34, T = 14
   const plotW = W - L - R, plotH = H - B - T
   const x = (i) => L + (pts.length < 2 ? plotW / 2 : (i / (pts.length - 1)) * plotW)
   const y = (v) => T + plotH - (v / 100) * plotH
@@ -127,7 +141,7 @@ export function AttendanceTrend({ rows, points: given, threshold = 75, height = 
       legend={<Legend items={[{ label: 'Attendance %', color: 'var(--primary)', line: true }, { label: 'Late %', color: 'var(--chart-late)', line: true }, { label: `${threshold}% target`, color: 'var(--chart-absent)', line: true, dashed: true }]} />}>
       {!pts.length ? <p className="py-10 text-center text-sm text-muted-foreground">No attendance has been recorded for these filters.</p> : (
         <div ref={box} className="relative overflow-x-auto" onMouseMove={move} onMouseLeave={() => setHover(null)}>
-          <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full min-w-[320px]" role="img" aria-label={`Attendance trend: ${pts.map((p) => `${p.label} ${p.percentage}%`).join(', ')}. ${below} point(s) below ${threshold}%.`}>
+          <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block max-w-none" role="img" aria-label={`Attendance trend: ${pts.map((p) => `${p.label} ${p.percentage}%`).join(', ')}. ${below} point(s) below ${threshold}%.`}>
             {[0, 25, 50, 75, 100].map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="var(--border)" strokeWidth="1" /><text x={L - 6} y={y(v) + 4} textAnchor="end" fontSize="10" fill="var(--muted-foreground)">{v}%</text></g>)}
             <line x1={L} x2={W - R} y1={y(threshold)} y2={y(threshold)} stroke="var(--chart-absent)" strokeWidth="1.5" strokeDasharray="5 4" />
             <text x={W - R} y={y(threshold) - 5} textAnchor="end" fontSize="10" fontWeight="600" fill="var(--danger-ink)">{threshold}% target</text>
