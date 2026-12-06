@@ -1,4 +1,4 @@
-﻿import { useState } from 'react'
+mport { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Search, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
@@ -89,7 +89,7 @@ export default function AdminUsers() {
                       <option value="admin">Admin</option><option value="faculty">Teacher</option><option value="student">Student</option>
                     </select>
                   </TableCell>
-                  <TableCell className="text-sm">{[u.department, u.campus].filter(Boolean).join(' Â· ') || '-'}</TableCell>
+                  <TableCell className="text-sm">{[u.department, u.campus].filter(Boolean).join(' · ') || '-'}</TableCell>
                   <TableCell><StatusBadge status={u.status} /></TableCell>
                   <TableCell className="text-xs">{fmtDate(u.createdAt)}</TableCell>
                   <TableCell className="text-right">

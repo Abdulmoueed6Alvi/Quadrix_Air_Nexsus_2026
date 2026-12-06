@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from 'react'
+mport { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Download, FileText, Loader2, Lock, LogOut, MessagesSquare, Paperclip, Plus, Send, Trash2, UserMinus, UserPlus, Users } from 'lucide-react'
 import { toast } from 'sonner'
@@ -123,7 +123,7 @@ function Discover({ onJoined }) {
       <CardContent className="grid gap-2 md:grid-cols-2">
         {data.map((g) => (
           <div key={g._id} className="flex items-center justify-between gap-2 rounded-lg border p-3">
-            <div className="min-w-0"><p className="truncate font-medium">{g.name}</p><p className="truncate text-xs text-muted-foreground">{g.class?.title} Â· {g.memberCount} members</p></div>
+            <div className="min-w-0"><p className="truncate font-medium">{g.name}</p><p className="truncate text-xs text-muted-foreground">{g.class?.title} · {g.memberCount} members</p></div>
             <Button size="sm" onClick={() => join(g._id)}><UserPlus /> Join</Button>
           </div>
         ))}
@@ -205,7 +205,7 @@ function GroupView({ group, faculty, onChanged }) {
             <CardTitle>{group.name}</CardTitle>
             <Badge variant="secondary">{group.kind === 'class' ? group.class?.title : 'Faculty'}</Badge>
           </div>
-          <CardDescription className="flex items-center gap-1"><Lock className="size-3" /> {group.description || (group.kind === 'class' ? 'Class discussion' : 'Teacher announcements')} Â· messages are encrypted at rest</CardDescription>
+          <CardDescription className="flex items-center gap-1"><Lock className="size-3" /> {group.description || (group.kind === 'class' ? 'Class discussion' : 'Teacher announcements')} · messages are encrypted at rest</CardDescription>
         </CardHeader>
         <CardContent className="flex min-h-0 flex-1 flex-col">
           <div className="flex-1 space-y-3 overflow-y-auto pr-1">
@@ -255,7 +255,7 @@ function GroupView({ group, faculty, onChanged }) {
             const isMgr = group.managers.some((x) => x._id === m._id) || (group.kind === 'class' && group.class?.faculty === m._id)
             return (
               <div key={m._id} className="flex items-center justify-between gap-2">
-                <span className="truncate">{m.name || m.email}{isMgr && <span className="text-xs text-primary"> Â· {group.kind === 'class' ? 'teacher' : 'manager'}</span>}</span>
+                <span className="truncate">{m.name || m.email}{isMgr && <span className="text-xs text-primary"> · {group.kind === 'class' ? 'teacher' : 'manager'}</span>}</span>
                 {canManageMembers && m._id !== user._id && !(group.kind === 'class' && isMgr) && (
                   <span className="flex">
                     {group.kind === 'faculty' && !isMgr && <Button variant="ghost" size="sm" onClick={() => makeManager(m._id)}>Manager</Button>}

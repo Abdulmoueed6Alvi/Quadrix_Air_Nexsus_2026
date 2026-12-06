@@ -136,9 +136,14 @@ function StudentReport({ campus, ended, records, run }) {
   const [cls, setCls] = useState(campus.classes[0]?._id || '')
   const [roster, setRoster] = useState([])
   const [student, setStudent] = useState('')
+  // classes arrive after the first render: pick the first one once they load
+  useEffect(() => { if (!cls && campus.classes[0]) setCls(campus.classes[0]._id) }, [campus.classes, cls])
   useEffect(() => {
     if (!cls) return
-    api.get(`/classes/${cls}/roster`).then((r) => { const list = r.data.map((e) => e.student); setRoster(list); setStudent(list[0]?._id || '') }).catch(() => setRoster([]))
+    api.get(`/classes/${cls}/roster`).then((r) => {
+      const list = r.data.filter((e) => e.status === 'enrolled' && e.student).map((e) => e.student)
+      setRoster(list); setStudent(list[0]?._id || '')
+    }).catch(() => setRoster([]))
   }, [cls])
   return (
     <ReportCard icon={UserRound} title="Student individual" tag="One student" text="Session-by-session record for one student in one class." ready={!!student} onRun={(kind) => run(kind, async () => {
