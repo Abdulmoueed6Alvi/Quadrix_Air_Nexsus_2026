@@ -1,0 +1,48 @@
+import { Router } from 'express'
+import { z } from 'zod'
+import { Domain, User } from '../models.js'
+import { audit, authenticate, HttpError, parse } from '../util.js'
+
+const r = Router()
+
+// who am I? Works for unverified / unregistered users too, so the client can show the right screen.
+r.get('/me', authenticate, (req, res) => {
+  res.json({ verified: req.verified, registered: !!req.user, user: req.user, email: req.fb.email })
+})
+
+// First login after email verification: create our user record.
+// Role is decided on the SERVER: admin invitation > bootstrap admin > approved email domain.
+r.post('/register', authenticate, async (req, res) => {
+  if (!req.verified) throw new HttpError(403, 'Verify your email first', 'EMAIL_NOT_VERIFIED')
+  if (req.user) return res.json({ user: req.user })
+
+  const { name } = parse(z.object({ name: z.string().trim().min(2).max(80) }), req.body)
+  const email = (req.fb.email || '').toLowerCase()
+  if (!email) throw new HttpError(400, 'Your account has no email address')
+
+  let user = await User.findOne({ email })
+  if (user) {
+    // pre-created / invited by an admin
+    if (user.uid && user.uid !== req.fb.uid) throw new HttpError(409, 'This email is linked to another login')
+    user.uid = req.fb.uid
+    user.name = user.name || name
+    if (user.status === 'invited') user.status = 'active'
+    await user.save()
+  } else {
+    let role
+    let status = 'active'
+    if (email === (process.env.ADMIN_EMAIL || '').toLowerCase()) {
+      role = 'admin'
+    } else {
+      const domain = await Domain.findOne({ domain: email.split('@')[1], enabled: true })
+      if (!domain) throw new HttpError(403, 'Your email domain is not approved by the university', 'DOMAIN_NOT_APPROVED')
+      role = domain.type
+      if (role === 'faculty') status = 'pending' // faculty need admin approval unless invited
+    }
+    user = await User.create({ uid: req.fb.uid, email, name, role, status })
+  }
+  await audit(user, 'user.register', 'User', { role: user.role, status: user.status })
+  res.status(201).json({ user })
+})
+
+export default r

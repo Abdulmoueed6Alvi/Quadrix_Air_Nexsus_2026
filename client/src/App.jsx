@@ -1,122 +1,65 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { lazy, Suspense } from 'react'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { useAuth } from '@/lib/auth'
+import { Spinner, ErrorBox } from '@/components/common'
+import Layout from '@/components/Layout'
+import Login from '@/pages/Login'
+import { Blocked, Register, VerifyEmail } from '@/pages/Gate'
 
-function App() {
-  const [count, setCount] = useState(0)
+const Dashboard = lazy(() => import('@/pages/Dashboard'))
+const Classes = lazy(() => import('@/pages/Classes'))
+const ClassPage = lazy(() => import('@/pages/ClassPage'))
+const SessionRoom = lazy(() => import('@/pages/SessionRoom'))
+const Attend = lazy(() => import('@/pages/Attend'))
+const Groups = lazy(() => import('@/pages/Groups'))
+const MyReports = lazy(() => import('@/pages/MyReports'))
+const AdminUsers = lazy(() => import('@/pages/admin/Users'))
+const AdminDomains = lazy(() => import('@/pages/admin/Domains'))
+const AdminReports = lazy(() => import('@/pages/admin/Reports'))
+const AdminAudit = lazy(() => import('@/pages/admin/Audit'))
 
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+function Only({ roles, children }) {
+  const { user } = useAuth()
+  return roles.includes(user.role) ? children : <Navigate to="/" replace />
 }
 
-export default App
+export default function App() {
+  const { loading, fbUser, me, user, error, refresh } = useAuth()
+  const loc = useLocation()
+
+  if (loading) return <Spinner label="Loading Unified Virtual Campus" />
+  if (!fbUser) {
+    // keep the attendance link so the student lands on it after signing in
+    if (loc.pathname.startsWith('/attend/')) sessionStorage.setItem('after-login', loc.pathname)
+    return <Login />
+  }
+  if (!me) return <div className="mx-auto max-w-md p-10"><ErrorBox error={error || 'Cannot reach the server'} onRetry={refresh} /></div>
+  if (!me.verified) return <VerifyEmail />
+  if (!me.registered) return <Register />
+  if (user.status !== 'active') return <Blocked status={user.status} />
+
+  const after = sessionStorage.getItem('after-login')
+  if (after) { sessionStorage.removeItem('after-login'); return <Navigate to={after} replace /> }
+
+  return (
+    <Suspense fallback={<Spinner />}>
+      <Routes>
+        <Route element={<Layout />}>
+          <Route index element={<Dashboard />} />
+          <Route path="classes" element={<Classes />} />
+          <Route path="classes/:id" element={<ClassPage />} />
+          <Route path="session/:id" element={<SessionRoom />} />
+          <Route path="attend" element={<Only roles={['student']}><Attend /></Only>} />
+          <Route path="attend/:token" element={<Only roles={['student']}><Attend /></Only>} />
+          <Route path="groups" element={<Only roles={['admin', 'faculty']}><Groups /></Only>} />
+          <Route path="my-reports" element={<Only roles={['faculty']}><MyReports /></Only>} />
+          <Route path="admin/users" element={<Only roles={['admin']}><AdminUsers /></Only>} />
+          <Route path="admin/domains" element={<Only roles={['admin']}><AdminDomains /></Only>} />
+          <Route path="admin/reports" element={<Only roles={['admin']}><AdminReports /></Only>} />
+          <Route path="admin/audit" element={<Only roles={['admin']}><AdminAudit /></Only>} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+    </Suspense>
+  )
+}
