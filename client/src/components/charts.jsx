@@ -149,7 +149,7 @@ export function AttendanceTrend({ rows, points: given, threshold = 75, height = 
             <path d={lateLine} fill="none" stroke="var(--chart-late)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
             <path d={line} fill="none" stroke="var(--primary)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
             {pts.map((p, i) => <circle key={p.key} cx={x(i)} cy={y(p.percentage)} r={hover === i ? 5.5 : 4} fill={p.percentage < threshold ? 'var(--chart-absent)' : 'var(--primary)'} stroke="var(--card)" strokeWidth="2" />)}
-            {pts.map((p, i) => (pts.length <= 10 || i % Math.ceil(pts.length / 10) === 0) && <text key={p.key} x={x(i)} y={H - B + 16} textAnchor="middle" fontSize="10" fill="var(--muted-foreground)">{p.label.replace('Wk of ', '')}</text>)}
+            {pts.map((p, i) => (pts.length <= 10 || i % Math.ceil(pts.length / 10) === 0) && <text key={p.key} x={x(i)} y={H - B + 16} textAnchor={pts.length > 1 && i === pts.length - 1 ? "end" : i === 0 && pts.length > 1 ? "start" : "middle"} fontSize="10" fill="var(--muted-foreground)">{p.label.replace('Wk of ', '')}</text>)}
           </svg>
           {h && <Tip tip={{ x: (x(hover) / W) * (box.current?.getBoundingClientRect().width || W), y: (y(h.percentage) / H) * (box.current?.getBoundingClientRect().height || H), title: h.label, lines: [['Attendance', `${h.percentage}%`, 'var(--primary)'], ['Late', `${h.latePercentage}%`, 'var(--chart-late)'], ['Records', h.total]] }} />}
         </div>
