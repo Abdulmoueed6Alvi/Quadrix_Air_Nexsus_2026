@@ -3,12 +3,13 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { QRCodeSVG } from 'qrcode.react'
 import {
   ArrowLeft, Check, CircleCheck, CircleX, Clock, Download, EyeOff, FileSpreadsheet, Flag, Hand, Loader2, MessageCircleQuestion,
-  Mic, MicOff, MonitorUp, PhoneOff, Play, QrCode, RefreshCw, Search, Send, Square, Users, Video, VideoOff,
+  MessageSquare, Mic, MicOff, MonitorUp, PhoneOff, Play, QrCode, RefreshCw, Search, Send, Square, Users, Video, VideoOff, X,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
 import { api, errMsg, fmtDate, fmtDuration } from '@/lib/api'
 import { participationPdf, buildReport } from '@/lib/pdf'
+import { byClass, CSV_COLUMNS, pct, STATUS_LABEL, useRecords, ymd } from '@/lib/attendance'
 import { useApi } from '@/lib/hooks'
 import { usePrefs } from '@/lib/prefs'
 import { socket } from '@/lib/socket'
@@ -26,15 +27,16 @@ import ReportDialog from '@/components/ReportDialog'
 
 const time = (d) => (d ? new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-')
 
-function VideoTile({ stream, name, label, avatar, role, muted, mirrored, small }) {
+function VideoTile({ stream, name, label, avatar, role, muted, mirrored, small, hand }) {
   const ref = useRef(null)
   useEffect(() => { if (ref.current && ref.current.srcObject !== stream) ref.current.srcObject = stream || null }, [stream])
   const hasVideo = stream?.getVideoTracks().some((t) => t.enabled && t.readyState === 'live')
   return (
-    <div className="relative aspect-video overflow-hidden rounded-xl bg-black/90 ring-1 ring-border">
+    <div className={cn('relative aspect-video overflow-hidden rounded-xl bg-[#12293F] ring-1 ring-white/10', hand && 'ring-2 ring-highlight')}>
       <video ref={ref} autoPlay playsInline muted={muted} className={cn('h-full w-full object-cover', mirrored && '-scale-x-100', !hasVideo && 'opacity-0')} />
       {!hasVideo && <div className="absolute inset-0 flex items-center justify-center"><UserAvatar name={name} src={avatar} className={small ? 'size-10' : 'size-20'} fallbackClassName={cn('bg-primary text-primary-foreground', small ? 'text-sm' : 'text-2xl')} /></div>}
       <div className="absolute bottom-2 left-2 rounded-md bg-black/65 px-2 py-0.5 text-xs font-medium text-white">{label || name}{role === 'teacher' && ' · Teacher'}</div>
+      {hand && <div className="absolute top-2 left-2 flex items-center gap-1 rounded-full bg-highlight px-2 py-0.5 text-xs font-semibold text-[#0B1A2B]"><Hand className="size-3.5" /> Hand raised</div>}
     </div>
   )
 }
@@ -58,6 +60,12 @@ function LiveClass({ session, onStatus }) {
   const [qText, setQText] = useState('')
   const [screen, setScreen] = useState(null)
   const [joinedAt, setJoinedAt] = useState(null)
+  const [panel, setPanel] = useState(null) // 'chat' | 'people' | 'questions'
+  const [unread, setUnread] = useState(0)
+  const [clock, setClock] = useState(() => time(new Date()))
+  const panelRef = useRef(null)
+  useEffect(() => { panelRef.current = panel }, [panel])
+  useEffect(() => { const i = setInterval(() => setClock(time(new Date())), 15000); return () => clearInterval(i) }, [])
   const seen = useRef(new Map()) // peer id -> first time we saw them (participant join time)
   const room = useRef(null)
   const chatEnd = useRef(null)
@@ -104,10 +112,10 @@ function LiveClass({ session, onStatus }) {
   useEffect(() => {
     if (!joined) return
     const on = {
-      'chat:message': (m) => setMessages((list) => [...list, m]),
+      'chat:message': (m) => { setMessages((list) => [...list, m]); if (panelRef.current !== 'chat') setUnread((u) => u + 1) },
       'q:new': (q) => setQuestions((list) => [...list, q]),
       'q:updated': (q) => setQuestions((list) => list.map((x) => (x._id === q._id ? q : x))),
-      'hands:update': setHands,
+      'hands:update': (h) => { setHands(h); if (role === 'teacher' && h.length) toast(`${h.at(-1).name} raised a hand`, { id: 'hand-' + h.at(-1).uid }) },
       'hand:acked': () => { setCanSpeak(true); setHandUp(false); toast.success('The teacher allowed you to speak. Turn on your microphone.') },
       'hand:revoked': () => { setCanSpeak(false); setMic(false); setTrack('audio', false); toast.info('Speaking permission ended.') },
       'session:status': ({ status }) => { onStatus(status); if (status === 'ended') { toast.info('The class has ended'); leave() } },
@@ -161,117 +169,174 @@ function LiveClass({ session, onStatus }) {
   }
 
   const teacher = peers.find((p) => p.role === 'teacher')
-  const others = role === 'teacher' ? peers.filter((p) => p.role !== 'teacher') : teacher ? [teacher] : []
   const people = [{ id: 'me', name: user.name || 'You', label: 'You', avatar: user.avatar, role: room.current?.self?.role, at: joinedAt }, ...peers.map((p) => ({ ...p, at: seen.current.get(p.id) }))]
   const openQs = questions.filter((q) => !q.answered).length
+  // stage: everyone's tile incl. mine (Meet style); a shared screen takes the big spot
+  const tiles = [
+    ...(screen ? [{ id: 'screen', stream: screen.stream, name: 'Your screen', label: 'You are presenting', screen: true }] : []),
+    ...(role === 'teacher' ? peers : teacher ? [teacher, ...peers.filter((p) => p !== teacher)] : peers).map((p) => ({ ...p, hand: hands.some((h) => h.uid === p.uid) })),
+    { id: 'me', stream: local, name: user.name || 'You', label: 'You', avatar: user.avatar, self: true, hand: handUp },
+  ]
+  const n = tiles.length
+  const cols = n <= 1 ? 'grid-cols-1' : n <= 4 ? 'grid-cols-1 sm:grid-cols-2' : n <= 9 ? 'grid-cols-2 lg:grid-cols-3' : 'grid-cols-2 md:grid-cols-3 xl:grid-cols-4'
+  const toggle = (p) => { setPanel(panel === p ? null : p); if (p === 'chat') setUnread(0) }
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[1fr_380px]">
-      <div className="space-y-3">
-        <div className={cn('grid gap-3', others.length > 1 && 'sm:grid-cols-2 lg:grid-cols-3')}>
-          {others.length === 0 && <div className="flex aspect-video items-center justify-center rounded-xl bg-black/90 text-white/75">{role === 'teacher' ? 'Waiting for students to join…' : 'Waiting for the teacher…'}</div>}
-          {others.map((p) => <VideoTile key={p.id} stream={p.stream} name={p.name} avatar={p.avatar} role={p.role} />)}
-        </div>
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3">
-          <div className="w-40"><VideoTile small stream={screen?.stream || local} name={user.name || 'You'} label="You" avatar={user.avatar} muted mirrored={!screen} /></div>
-          <div className="flex flex-wrap gap-2">
-            <Button variant={mic ? 'default' : 'outline'} size="icon" aria-label={mic ? 'Turn microphone off' : 'Turn microphone on'} aria-pressed={mic} disabled={!local?.getAudioTracks().length || (!canSpeak && !mic)} onClick={() => { setTrack('audio', !mic); setMic(!mic) }}>{mic ? <Mic /> : <MicOff />}</Button>
-            <Button variant={cam ? 'default' : 'outline'} size="icon" aria-label={cam ? 'Turn camera off' : 'Turn camera on'} aria-pressed={cam} disabled={!local?.getVideoTracks().length} onClick={() => { setTrack('video', !cam); setCam(!cam) }}>{cam ? <Video /> : <VideoOff />}</Button>
-            {role === 'teacher' && <Button variant={screen ? 'default' : 'outline'} onClick={toggleScreen}><MonitorUp /> {screen ? 'Stop sharing' : 'Share screen'}</Button>}
-            {role === 'student' && <Button variant={handUp ? 'default' : 'outline'} onClick={toggleHand} aria-pressed={handUp}><Hand /> {handUp ? 'Lower hand' : 'Raise hand'}</Button>}
-            <Button variant="destructive" onClick={leave}><PhoneOff /> Leave</Button>
+    <div className="flex h-[calc(100dvh-170px)] min-h-[540px] flex-col overflow-hidden rounded-xl bg-[#0B1A2B] text-white ring-1 ring-black/10">
+      <div className="relative flex min-h-0 flex-1">
+        {/* video stage */}
+        <div className="scrollbar-slim relative min-w-0 flex-1 overflow-y-auto p-3">
+          {n === 1 && <p className="mb-3 rounded-lg bg-white/5 px-3 py-2 text-center text-sm text-white/75">{role === 'teacher' ? 'Waiting for students to join…' : 'Waiting for the teacher…'}</p>}
+          <div className={cn('mx-auto grid h-full content-center gap-3', cols, n <= 2 && 'max-w-5xl')}>
+            {tiles.map((p) => <VideoTile key={p.id} stream={p.stream} name={p.name} label={p.label} avatar={p.avatar} role={p.role} hand={p.hand} muted={p.self || p.screen} mirrored={p.self && !screen} />)}
           </div>
-          {role === 'student' && !canSpeak && <p className="text-[13px] text-muted-foreground">Your microphone unlocks when the teacher accepts your raised hand.</p>}
-        </div>
-      </div>
-
-      <Card className="flex h-[72vh] flex-col py-0">
-        <Tabs defaultValue="chat" className="flex min-h-0 flex-1 flex-col p-3">
-          <TabsList className="w-full">
-            <TabsTrigger value="chat">Chat</TabsTrigger>
-            <TabsTrigger value="questions">Questions{role !== 'student' && openQs ? ` (${openQs})` : ''}</TabsTrigger>
-            <TabsTrigger value="people" className="gap-1">People{role === 'teacher' && hands.length > 0 && <span className="inline-flex items-center gap-0.5 rounded-full bg-warning-soft px-1.5 text-[11px] font-bold text-warning-ink"><Hand className="size-3" />{hands.length}</span>}</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="chat" className="flex min-h-0 flex-1 flex-col">
-            <div className="scrollbar-slim flex-1 space-y-2 overflow-y-auto py-2" aria-live="polite">
-              {messages.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">No messages yet. Say hello to the class.</p>}
-              {messages.map((m) => (
-                <div key={m._id} className="group rounded-lg bg-muted px-3 py-2 text-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold">{m.name}{m.role === 'teacher' && <span className="ml-1 rounded-full bg-primary-soft px-1.5 text-[11px] font-semibold text-primary">Teacher</span>}</span>
-                    {role === 'teacher' && m.role !== 'teacher' && (
-                      <span className="flex opacity-70 group-hover:opacity-100">
-                        <ReportDialog classId={session.class} sessionId={session._id} student={{ id: m.senderId, name: m.name }} message={m}
-                          trigger={<Button variant="ghost" size="icon-sm" aria-label="Report message"><Flag className="size-3.5" /></Button>} />
-                        <Button variant="ghost" size="icon-sm" aria-label="Hide message" onClick={() => hideMessage(m._id)}><EyeOff className="size-3.5" /></Button>
-                      </span>
-                    )}
-                  </div>
-                  <p className="break-words">{m.text}</p>
-                </div>
-              ))}
-              <div ref={chatEnd} />
-            </div>
-            {role !== 'observer' && (
-              <form onSubmit={send} className="flex gap-2 pt-2">
-                <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Message the class" maxLength={1000} aria-label="Chat message" />
-                <Button type="submit" size="icon" aria-label="Send message"><Send /></Button>
-              </form>
-            )}
-          </TabsContent>
-
-          <TabsContent value="questions" className="flex min-h-0 flex-1 flex-col">
-            {role === 'student' ? (
-              <form onSubmit={ask} className="space-y-3 py-2">
-                <label htmlFor="q-text" className="text-sm font-medium">Ask the teacher privately</label>
-                <Input id="q-text" value={qText} onChange={(e) => setQText(e.target.value)} placeholder="What does slow start mean?" maxLength={500} />
-                <Button type="submit" className="w-full" disabled={!qText.trim()}><MessageCircleQuestion /> Send question</Button>
-                <p className="text-xs text-muted-foreground">Only the teacher sees your question.</p>
-              </form>
-            ) : (
-              <div className="scrollbar-slim flex-1 space-y-2 overflow-y-auto py-2">
-                {questions.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">No questions yet.</p>}
-                {questions.map((q) => (
-                  <div key={q._id} className={cn('rounded-lg border p-3 text-sm', q.answered && 'opacity-70')}>
-                    <div className="flex items-center justify-between gap-2"><p className="font-semibold">{q.studentName}</p><span className="text-xs text-muted-foreground">{time(q.createdAt)}</span></div>
-                    <p>{q.text}</p>
-                    {role === 'teacher' && !q.answered && <Button size="sm" variant="outline" className="mt-2" onClick={() => socket.emit('q:answer', { id: q._id })}><Check /> Mark answered</Button>}
-                    {q.answered && <p className="mt-1 flex items-center gap-1 text-xs font-medium text-success-ink"><CircleCheck className="size-3.5" /> Answered</p>}
-                  </div>
-                ))}
-              </div>
-            )}
-          </TabsContent>
-
-          <TabsContent value="people" className="scrollbar-slim flex-1 space-y-4 overflow-y-auto py-2">
-            {role === 'teacher' && (
-              <div>
-                <p className="mb-2 text-sm font-semibold">Raised hands ({hands.length})</p>
-                {hands.length === 0 ? <p className="text-sm text-muted-foreground">No raised hands.</p> : hands.map((h) => (
-                  <div key={h.uid} className="mb-2 flex items-center justify-between rounded-lg border border-warning/40 bg-warning-soft p-2 pl-3 text-sm">
-                    <span className="flex items-center gap-2 font-medium text-warning-ink"><Hand className="size-4" /> {h.name}</span>
-                    <Button size="sm" onClick={() => socket.emit('hand:ack', { uid: h.uid })}>Allow to speak</Button>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div>
-              <p className="mb-2 text-sm font-semibold">In class ({people.length})</p>
-              <ul className="space-y-1">
-                {people.map((p) => (
-                  <li key={p.id} className="flex items-center gap-3 rounded-md px-1 py-1.5 text-sm">
-                    <UserAvatar name={p.name} src={p.avatar} className="size-8 shrink-0" fallbackClassName="text-xs" />
-                    <span className="min-w-0 flex-1"><span className="block truncate font-medium">{p.label || p.name}{p.role === 'teacher' && ' (Teacher)'}{p.role === 'observer' && ' (Observer)'}</span><span className="block text-xs text-muted-foreground">Joined {time(p.at)}</span></span>
-                    {role === 'teacher' && p.role === 'student' && p.uid && <Button variant="ghost" size="sm" onClick={() => socket.emit('hand:revoke', { uid: p.uid })}><MicOff /> Mute</Button>}
+          {/* raised-hand list, always visible to the teacher */}
+          {role === 'teacher' && hands.length > 0 && (
+            <div className="absolute top-3 left-3 z-10 w-64 rounded-xl bg-card p-3 text-foreground shadow-xl" role="region" aria-label="Raised hands">
+              <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold"><Hand className="size-4 text-warning-ink" /> Raised hands ({hands.length})</p>
+              <ul className="space-y-1.5">
+                {hands.map((h) => (
+                  <li key={h.uid} className="flex items-center justify-between gap-2 rounded-lg bg-warning-soft px-2 py-1.5 text-sm">
+                    <span className="truncate font-medium text-warning-ink">{h.name}</span>
+                    <Button size="xs" className="h-7 px-2 text-xs" onClick={() => socket.emit('hand:ack', { uid: h.uid })}>Allow</Button>
                   </li>
                 ))}
               </ul>
             </div>
-          </TabsContent>
-        </Tabs>
-      </Card>
+          )}
+        </div>
+
+        {/* right side panel: chat / people / questions */}
+        {panel && (
+          <aside className="absolute inset-2 z-20 flex flex-col overflow-hidden rounded-xl bg-card text-foreground shadow-xl sm:static sm:inset-auto sm:my-3 sm:mr-3 sm:w-[360px] sm:shrink-0" aria-label="Side panel">
+            <div className="flex items-center gap-1 border-b p-2">
+              {[['chat', 'Chat'], ['people', `People (${people.length})`], ['questions', role === 'student' ? 'Ask' : `Questions${openQs ? ` (${openQs})` : ''}`]].map(([k, l]) => (
+                <button key={k} type="button" onClick={() => toggle(k)} aria-pressed={panel === k} className={cn('h-9 rounded-md px-3 text-sm font-medium', panel === k ? 'bg-primary-soft text-primary' : 'text-muted-foreground hover:bg-muted')}>{l}</button>
+              ))}
+              <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Close panel" onClick={() => setPanel(null)}><X /></Button>
+            </div>
+
+            {panel === 'chat' && (
+              <div className="flex min-h-0 flex-1 flex-col p-3">
+                <div className="scrollbar-slim flex-1 space-y-2 overflow-y-auto" aria-live="polite">
+                  {messages.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">No messages yet. Say hello to the class.</p>}
+                  {messages.map((m) => (
+                    <div key={m._id} className="group text-sm">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold">{m.name}{m.role === 'teacher' && <span className="ml-1 rounded-full bg-primary-soft px-1.5 text-[11px] font-semibold text-primary">Teacher</span>} <span className="font-normal text-xs text-muted-foreground">{time(m.at)}</span></span>
+                        {role === 'teacher' && m.role !== 'teacher' && (
+                          <span className="flex opacity-70 group-hover:opacity-100">
+                            <ReportDialog classId={session.class} sessionId={session._id} student={{ id: m.senderId, name: m.name }} message={m}
+                              trigger={<Button variant="ghost" size="icon-sm" aria-label="Report message"><Flag className="size-3.5" /></Button>} />
+                            <Button variant="ghost" size="icon-sm" aria-label="Hide message" onClick={() => hideMessage(m._id)}><EyeOff className="size-3.5" /></Button>
+                          </span>
+                        )}
+                      </div>
+                      <p className="break-words text-foreground/90">{m.text}</p>
+                    </div>
+                  ))}
+                  <div ref={chatEnd} />
+                </div>
+                {role !== 'observer' && (
+                  <form onSubmit={send} className="flex gap-2 pt-2">
+                    <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Send a message to everyone" maxLength={1000} aria-label="Chat message" className="rounded-full" />
+                    <Button type="submit" size="icon" className="rounded-full" aria-label="Send message" disabled={!text.trim()}><Send /></Button>
+                  </form>
+                )}
+              </div>
+            )}
+
+            {panel === 'questions' && (
+              <div className="flex min-h-0 flex-1 flex-col p-3">
+                {role === 'student' ? (
+                  <form onSubmit={ask} className="space-y-3">
+                    <label htmlFor="q-text" className="text-sm font-medium">Ask the teacher privately</label>
+                    <Input id="q-text" value={qText} onChange={(e) => setQText(e.target.value)} placeholder="What does slow start mean?" maxLength={500} />
+                    <Button type="submit" className="w-full" disabled={!qText.trim()}><MessageCircleQuestion /> Send question</Button>
+                    <p className="text-xs text-muted-foreground">Only the teacher sees your question.</p>
+                  </form>
+                ) : (
+                  <div className="scrollbar-slim flex-1 space-y-2 overflow-y-auto">
+                    {questions.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">No questions yet.</p>}
+                    {questions.map((q) => (
+                      <div key={q._id} className={cn('rounded-lg border p-3 text-sm', q.answered && 'opacity-70')}>
+                        <div className="flex items-center justify-between gap-2"><p className="font-semibold">{q.studentName}</p><span className="text-xs text-muted-foreground">{time(q.createdAt)}</span></div>
+                        <p>{q.text}</p>
+                        {role === 'teacher' && !q.answered && <Button size="sm" variant="outline" className="mt-2" onClick={() => socket.emit('q:answer', { id: q._id })}><Check /> Mark answered</Button>}
+                        {q.answered && <p className="mt-1 flex items-center gap-1 text-xs font-medium text-success-ink"><CircleCheck className="size-3.5" /> Answered</p>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {panel === 'people' && (
+              <div className="scrollbar-slim flex-1 space-y-4 overflow-y-auto p-3">
+                {role === 'teacher' && (
+                  <div>
+                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Raised hands ({hands.length})</p>
+                    {hands.length === 0 ? <p className="text-sm text-muted-foreground">No raised hands.</p> : hands.map((h) => (
+                      <div key={h.uid} className="mb-2 flex items-center justify-between rounded-lg border border-warning/40 bg-warning-soft p-2 pl-3 text-sm">
+                        <span className="flex items-center gap-2 font-medium text-warning-ink"><Hand className="size-4" /> {h.name}</span>
+                        <Button size="sm" onClick={() => socket.emit('hand:ack', { uid: h.uid })}>Allow to speak</Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">In the class ({people.length})</p>
+                  <ul className="space-y-1">
+                    {people.map((p) => (
+                      <li key={p.id} className="flex items-center gap-3 rounded-md px-1 py-1.5 text-sm">
+                        <UserAvatar name={p.name} src={p.avatar} className="size-10 shrink-0" fallbackClassName="text-sm" />
+                        <span className="min-w-0 flex-1"><span className="block truncate font-medium">{p.label || p.name}{p.role === 'teacher' && ' (Teacher)'}{p.role === 'observer' && ' (Observer)'}</span><span className="block text-xs text-muted-foreground">Joined {time(p.at)}</span></span>
+                        {(p.id === 'me' ? handUp : hands.some((h) => h.uid === p.uid)) && <Hand className="size-4 text-warning-ink" aria-label="Hand raised" />}
+                        {role === 'teacher' && p.role === 'student' && p.uid && <Button variant="ghost" size="sm" onClick={() => socket.emit('hand:revoke', { uid: p.uid })}><MicOff /> Mute</Button>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+          </aside>
+        )}
+      </div>
+
+      {/* bottom control bar */}
+      <div className="flex items-center gap-3 px-3 py-3 sm:px-5">
+        <div className="hidden min-w-0 flex-1 text-sm md:block"><span className="font-semibold tabular-nums">{clock}</span><span className="mx-2 text-white/40">|</span><span className="truncate text-white/80">{session.title}</span></div>
+        <div className="flex flex-1 items-center justify-center gap-2 md:flex-none sm:gap-3">
+          <Ctl label={mic ? 'Turn microphone off' : !canSpeak ? 'Raise your hand to unlock the microphone' : 'Turn microphone on'} off={!mic} pressed={mic}
+            disabled={!local?.getAudioTracks().length || (!canSpeak && !mic)} onClick={() => { setTrack('audio', !mic); setMic(!mic) }}>{mic ? <Mic /> : <MicOff />}</Ctl>
+          <Ctl label={cam ? 'Turn camera off' : 'Turn camera on'} off={!cam} pressed={cam} disabled={!local?.getVideoTracks().length} onClick={() => { setTrack('video', !cam); setCam(!cam) }}>{cam ? <Video /> : <VideoOff />}</Ctl>
+          {role === 'student' && <Ctl label={handUp ? 'Lower hand' : 'Raise hand'} active={handUp} pressed={handUp} onClick={toggleHand}><Hand /></Ctl>}
+          {role === 'teacher' && <Ctl label={`Raised hands (${hands.length})`} active={panel === 'people'} onClick={() => toggle('people')} badge={hands.length || null}><Hand /></Ctl>}
+          {role === 'teacher' && <Ctl label={screen ? 'Stop presenting' : 'Present your screen'} active={!!screen} pressed={!!screen} onClick={toggleScreen} className="hidden sm:flex"><MonitorUp /></Ctl>}
+          <Ctl label="Chat with everyone" active={panel === 'chat'} onClick={() => toggle('chat')} badge={unread || null}><MessageSquare /></Ctl>
+          <Ctl label="People" active={panel === 'people'} onClick={() => toggle('people')} badge={people.length}><Users /></Ctl>
+          <Ctl label={role === 'student' ? 'Ask the teacher privately' : 'Questions'} active={panel === 'questions'} onClick={() => toggle('questions')} badge={role !== 'student' && openQs ? openQs : null} className="hidden sm:flex"><MessageCircleQuestion /></Ctl>
+          <button type="button" onClick={leave} aria-label="Leave the class" title="Leave the class"
+            className="ml-1 flex h-12 items-center gap-2 rounded-full bg-[#B42318] px-5 font-semibold text-white transition-colors hover:bg-[#9A1D14] focus-visible:ring-3 focus-visible:ring-white/60 focus-visible:outline-none">
+            <PhoneOff className="size-5" /><span className="hidden sm:inline">Leave</span>
+          </button>
+        </div>
+        <div className="hidden flex-1 md:block" />
+      </div>
+      {role === 'student' && !canSpeak && <p className="-mt-1 pb-2 text-center text-xs text-white/60">Your microphone unlocks when the teacher accepts your raised hand.</p>}
     </div>
+  )
+}
+
+/* round Meet-style control: red when a device is off, light when a panel/toggle is on */
+function Ctl({ label, off, active, pressed, badge, disabled, onClick, children, className }) {
+  return (
+    <button type="button" onClick={onClick} disabled={disabled} aria-label={label} title={label} aria-pressed={pressed ?? (active || undefined)}
+      className={cn('relative flex size-12 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:ring-3 focus-visible:ring-white/60 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-45 [&_svg]:size-5',
+        off ? 'bg-[#B42318] text-white hover:bg-[#9A1D14]' : active ? 'bg-[#D6E4F2] text-[#0F2D4D] hover:bg-white' : 'bg-white/12 text-white hover:bg-white/20', className)}>
+      {children}
+      {badge != null && <span className="absolute -top-0.5 -right-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-highlight px-1 text-[11px] font-bold text-[#0B1A2B]">{badge}</span>}
+    </button>
   )
 }
 
@@ -296,7 +361,11 @@ function AttendancePanel({ session }) {
   const [now, setNow] = useState(Date.now())
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState('')
+  const [fix, setFix] = useState(null) // pending correction { sid, name, from, to }
+  const [reason, setReason] = useState('')
   const live = session.status !== 'ended'
+  const classRec = useRecords({ class: session.class })
+  const pctOf = useMemo(() => new Map(classRec.rows.map((r) => [String(r.student._id), r.percentage])), [classRec.rows])
 
   // the device clock can be off by minutes, so all countdowns use server time (skew = server - device)
   const skew = useRef(0)
@@ -336,23 +405,29 @@ function AttendancePanel({ session }) {
     return { ...r, join: p?.firstJoin, leave: p?.intervals.at(-1)?.leftAt, minutes: p ? Math.round(p.totalMs / 60000) : 0, connected: p?.connected }
   })
   const count = (s) => rows.filter((r) => r.status === s).length
-  const shown = rows.filter((r) => (!filter || r.status === filter) && (!q || `${r.student.name} ${r.student.email}`.toLowerCase().includes(q.toLowerCase())))
+  const shown = rows.filter((r) => (!filter || r.status === filter) && (!q || `${r.student.name} ${r.student.email} ${r.student.studentId || ''}`.toLowerCase().includes(q.toLowerCase())))
 
-  async function setStatus(sid, status, name) {
+  async function setStatus(sid, status, name, why) {
     const prev = rows.find((r) => r.student._id === sid)?.status
     try {
-      await api.put(`/sessions/${session._id}/attendance/${sid}`, { status }); list.reload()
-      toast.success(`${name} marked ${status}`, { action: { label: 'Undo', onClick: async () => { await api.put(`/sessions/${session._id}/attendance/${sid}`, { status: prev }); list.reload() } } })
+      await api.put(`/sessions/${session._id}/attendance/${sid}`, { status, reason: why || undefined }); list.reload(); classRec.reload()
+      toast.success(`${name}: ${STATUS_LABEL[prev]} changed to ${STATUS_LABEL[status]}`, { description: 'The correction is recorded.', action: { label: 'Undo', onClick: async () => { await api.put(`/sessions/${session._id}/attendance/${sid}`, { status: prev, reason: 'Undo' }); list.reload() } } })
     } catch (e) { toast.error(errMsg(e)) }
   }
-  const tableRows = () => shown.map((r) => [r.student.name, r.student.email, r.status, time(r.join), r.leave ? time(r.leave) : r.connected ? 'connected' : '-', r.minutes, r.method || '-'])
-  const columns = ['Student', 'Email', 'Status', 'Join time', 'Leave time', 'Total minutes', 'Method']
-  const pdf = () => buildReport({
-    title: 'Session attendance', prefix: 'SES', filename: `attendance-${session.title}`, subtitle: `${session.className} · ${session.title}`,
-    meta: [['Date', new Date(session.startsAt).toLocaleDateString()], ['Started', session.startedAt ? time(session.startedAt) : '-'], ['Students', rows.length]],
-    summary: [['Present', count('present')], ['Late', count('late')], ['Absent', count('absent')]], columns, rows: tableRows(),
-    note: '0-10 min after start = present, later = late, no scan = absent.',
-  }).save()
+  const tableRows = () => shown.map((r) => [r.student.name, r.student.studentId || '-', STATUS_LABEL[r.status], time(r.join), r.leave ? time(r.leave) : r.connected ? 'connected' : '-', r.minutes, r.corrections?.length ? `${STATUS_LABEL[r.corrections.at(-1).from]} to ${STATUS_LABEL[r.corrections.at(-1).to]} by ${r.corrections.at(-1).byName || 'teacher'}` : ''])
+  const columns = ['Student Name', 'Student ID', 'Status', 'Join Time', 'Leave Time', 'Total Minutes', 'Correction']
+  const csv = () => downloadCsv(`attendance-${session.title}.csv`, [CSV_COLUMNS, ...shown.map((r) => [r.student.name || r.student.email, r.student.studentId || '', session.className, ymd(session.startsAt), STATUS_LABEL[r.status], r.join ? time(r.join) : '', r.leave ? time(r.leave) : '', r.minutes, pctOf.has(String(r.student._id)) ? pctOf.get(String(r.student._id)) + '%' : ''])])
+  const att = pct(count('present') + count('late'), rows.length)
+  const pdf = () => {
+    const shownRows = shown.map((r) => ({ ...r, class: { _id: session.class, title: session.className, course: '' } }))
+    buildReport({
+      title: 'Session attendance', prefix: 'SES', filename: `attendance-${session.title}`, subtitle: `${session.className} · ${session.title}`,
+      meta: [['Date', new Date(session.startsAt).toLocaleDateString()], ['Started', session.startedAt ? time(session.startedAt) : '-'], ['Students', rows.length], ...(filter ? [['Status filter', STATUS_LABEL[filter]]] : []), ...(q ? [['Search', q]] : [])],
+      summary: [['Present', count('present')], ['Late', `${count('late')} (${pct(count('late'), rows.length)}%)`], ['Absent', count('absent')], ['Attendance', att + '%']], columns, rows: tableRows(),
+      charts: { bars: byClass(shownRows) },
+      note: '0-10 min after start = Present, later = Late, no scan = Absent. Attendance % = (Present + Late) / total.',
+    }).save()
+  }
 
   return (
     <div className="space-y-4">
@@ -395,9 +470,9 @@ function AttendancePanel({ session }) {
         <Card className="gap-0 py-0">
           <CardHeader className="space-y-3 border-b p-4">
             <div className="flex flex-wrap items-center gap-2">
-              <CardTitle className="mr-auto text-base">Attendance · {fmtDate(session.startsAt)}</CardTitle>
+              <CardTitle className="mr-auto text-base">Attendance · {fmtDate(session.startsAt)} <span className="ml-1 text-sm font-normal text-muted-foreground">{att}% attended · Late {pct(count('late'), rows.length)}%</span></CardTitle>
               <Button variant="outline" size="sm" disabled={!rows.length} onClick={pdf}><Download /> PDF</Button>
-              <Button variant="outline" size="sm" disabled={!rows.length} onClick={() => downloadCsv(`attendance-${session.title}.csv`, [columns, ...tableRows()])}><FileSpreadsheet /> CSV</Button>
+              <Button variant="outline" size="sm" disabled={!shown.length} onClick={csv}><FileSpreadsheet /> CSV</Button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {[['', 'All', rows.length, null], ['present', t('status.present'), count('present'), CircleCheck], ['late', t('status.late'), count('late'), Clock], ['absent', t('status.absent'), count('absent'), CircleX]].map(([k, l, n, I]) => (
@@ -407,7 +482,7 @@ function AttendancePanel({ session }) {
                   {I && <I className="size-4" />}{l} <span className="tabular-nums">{n}</span>
                 </button>
               ))}
-              <div className="relative ml-auto w-full sm:w-56"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or email" className="h-9 pl-9" aria-label="Search students" /></div>
+              <div className="relative ml-auto w-full sm:w-56"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, email or student ID" className="h-9 pl-9" aria-label="Search students" /></div>
             </div>
           </CardHeader>
           <CardContent className="p-0">
@@ -418,13 +493,22 @@ function AttendancePanel({ session }) {
                   <TableBody>
                     {shown.map((r) => (
                       <TableRow key={r.student._id}>
-                        <TableCell><p className="font-semibold">{r.student.name}</p><p className="text-xs text-muted-foreground">{r.method ? `${r.method === 'qr' ? 'QR scan' : 'Marked by teacher'} at ${time(r.at)}` : 'No scan'}</p></TableCell>
+                        <TableCell>
+                          <p className="font-semibold">{r.student.name}{r.student.studentId && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{r.student.studentId}</span>}</p>
+                          <p className="text-xs text-muted-foreground">{r.method ? `${r.method === 'qr' ? 'QR scan' : 'Marked by teacher'} at ${time(r.at)}` : 'No scan'}</p>
+                          {r.corrections?.length > 0 && (
+                            <details className="mt-1 text-xs">
+                              <summary className="cursor-pointer font-medium text-primary">Corrected {r.corrections.length > 1 ? `${r.corrections.length} times` : ''}: {STATUS_LABEL[r.corrections.at(-1).from]} to {STATUS_LABEL[r.corrections.at(-1).to]}</summary>
+                              <ul className="mt-1 space-y-0.5 text-muted-foreground">{r.corrections.map((c, i) => <li key={i}>{STATUS_LABEL[c.from]} to {STATUS_LABEL[c.to]} by {c.byName || 'teacher'}, {new Date(c.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}{c.reason ? ` · "${c.reason}"` : ''}</li>)}</ul>
+                            </details>
+                          )}
+                        </TableCell>
                         <TableCell><StatusBadge status={r.status} /></TableCell>
                         <TableCell className="tabular-nums">{time(r.join)}</TableCell>
                         <TableCell className="tabular-nums">{r.leave ? time(r.leave) : r.connected ? <span className="text-success-ink">connected</span> : '-'}</TableCell>
                         <TableCell className="tabular-nums">{r.minutes}</TableCell>
                         <TableCell>
-                          <select className="h-9 rounded-md border border-input bg-card px-2 text-sm" value={r.status} onChange={(e) => setStatus(r.student._id, e.target.value, r.student.name)} aria-label={`Correct status for ${r.student.name}`}>
+                          <select className="h-9 rounded-md border border-input bg-card px-2 text-sm" value={r.status} onChange={(e) => { setReason(''); setFix({ sid: r.student._id, name: r.student.name, from: r.status, to: e.target.value }) }} aria-label={`Correct status for ${r.student.name}`}>
                             <option value="present">{t('status.present')}</option><option value="late">{t('status.late')}</option><option value="absent">{t('status.absent')}</option>
                           </select>
                         </TableCell>
@@ -437,6 +521,14 @@ function AttendancePanel({ session }) {
           </CardContent>
         </Card>
       </div>
+      <Dialog open={!!fix} onOpenChange={(o) => !o && setFix(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Change {fix?.name} from {STATUS_LABEL[fix?.from]} to {STATUS_LABEL[fix?.to]}?</DialogTitle><DialogDescription>The change is saved with your name and the time, and appears in the correction history.</DialogDescription></DialogHeader>
+          <label htmlFor="fix-reason" className="text-sm font-medium">Reason <span className="font-normal text-muted-foreground">(optional)</span></label>
+          <Input id="fix-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} placeholder="Network problem, joined on time" />
+          <DialogFooter><Button variant="outline" onClick={() => setFix(null)}>Cancel</Button><Button onClick={() => { const f = fix; setFix(null); setStatus(f.sid, f.to, f.name, reason.trim()) }}><Check /> Save correction</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
@@ -445,6 +537,8 @@ function AttendancePanel({ session }) {
 function ParticipationPanel({ session }) {
   const { data, loading, error, reload } = useApi(`/sessions/${session._id}/participation`)
   const questions = useApi(`/sessions/${session._id}/questions`)
+  const att = useApi(session.role === 'teacher' ? `/sessions/${session._id}/attendance` : null, { skip: session.role !== 'teacher' })
+  const statusOf = useMemo(() => new Map((att.data || []).map((a) => [a.student._id, a])), [att.data])
   const [q, setQ] = useState('')
   useEffect(() => {
     if (session.status !== 'live') return
@@ -457,8 +551,8 @@ function ParticipationPanel({ session }) {
       <div className="flex flex-wrap items-center gap-2">
         <p className="mr-auto max-w-[65ch] text-sm text-muted-foreground">Join and leave history for this session. It shows connection time, not attention or physical presence.</p>
         <div className="relative w-full sm:w-56"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search student" className="h-9 pl-9" aria-label="Search students" /></div>
-        <Button variant="outline" size="sm" disabled={!data?.students.length} onClick={() => participationPdf(session, data.students, fmtDuration).save()}><Download /> PDF</Button>
-        <Button variant="outline" size="sm" disabled={!data?.students.length} onClick={() => downloadCsv(`join-leave-${session.title}.csv`, [['Student', 'Email', 'First join', 'Last leave', 'Joins', 'Total minutes'], ...data.students.map((r) => [r.student.name, r.student.email, time(r.firstJoin), r.intervals.at(-1)?.leftAt ? time(r.intervals.at(-1).leftAt) : 'connected', r.joins, Math.round(r.totalMs / 60000)])])}><FileSpreadsheet /> CSV</Button>
+        <Button variant="outline" size="sm" disabled={!rows.length} onClick={() => participationPdf(session, rows, fmtDuration).save()}><Download /> PDF</Button>
+        <Button variant="outline" size="sm" disabled={!data?.students.length} onClick={() => downloadCsv(`join-leave-${session.title}.csv`, [CSV_COLUMNS, ...rows.map((r) => { const a = statusOf.get(r.student._id); return [r.student.name || r.student.email, a?.student.studentId || r.student.studentId || '', session.className, ymd(session.startsAt), a ? STATUS_LABEL[a.status] : '', time(r.firstJoin), r.intervals.at(-1)?.leftAt ? time(r.intervals.at(-1).leftAt) : 'connected', Math.round(r.totalMs / 60000), ''] })])}><FileSpreadsheet /> CSV</Button>
       </div>
       <ErrorBox error={error} onRetry={reload} />
       {loading ? <Loading /> : !data?.students.length ? <Empty icon={Users} title="No student has joined yet" text="Join times appear here as soon as students connect." /> : !rows.length ? <NoResults query={q} onClear={() => setQ('')} /> : (

@@ -16,6 +16,10 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Empty, ErrorBox, Meter, StatCard, StatusBadge } from '@/components/common'
 import { JoinClassDialog } from './Classes'
+import { AttendanceBars, AttendanceTrend } from '@/components/charts'
+import { byClass, csvRows, summarize, trend, useRecords } from '@/lib/attendance'
+import { buildReport } from '@/lib/pdf'
+import { downloadCsv } from '@/components/common'
 
 const fmtTime = (d) => new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
@@ -78,7 +82,36 @@ function Timetable({ sessions, loading, role }) {
   )
 }
 
-/* ---------- attendance chart: on time / late / absent per class ---------- */
+/* ---------- attendance charts: 3 bars per class (Present / Late / Absent) + trend with the 75% line ---------- */
+function DashCharts({ title }) {
+  const rec = useRecords({})
+  const rows = rec.rows
+  const exportPdf = () => {
+    const s = summarize(rows)
+    buildReport({
+      title: title || 'Attendance summary', prefix: 'SUM', filename: 'attendance-summary',
+      subtitle: 'All sessions with QR attendance',
+      summary: [['Present', s.present], ['Late', `${s.late} (${s.latePercentage}%)`], ['Absent', s.absent], ['Attendance', s.percentage + '%']],
+      charts: { bars: byClass(rows), trend: trend(rows), threshold: 75 },
+      columns: ['Class', 'Present', 'Late', 'Absent', 'Attendance %', 'Late %'],
+      rows: byClass(rows).map((b) => [b.title, b.present, b.late, b.absent, b.percentage + '%', b.latePct + '%']),
+    }).save()
+  }
+  return (
+    <SectionCard title={title} icon={FileBarChart} action={<div className="flex items-center gap-1">
+      <Button variant="ghost" size="sm" disabled={!rows.length} onClick={exportPdf}><FileText /> PDF</Button>
+      <Button variant="ghost" size="sm" disabled={!rows.length} onClick={() => downloadCsv('attendance-summary.csv', csvRows(rows))}><FileBarChart /> CSV</Button>
+      <ViewAll to="/reports" />
+    </div>}>
+      <ErrorBox error={rec.error} onRetry={rec.reload} />
+      {rec.loading ? <div className="grid gap-6 lg:grid-cols-2"><Skeleton className="h-56 w-full" /><Skeleton className="h-56 w-full" /></div> : (
+        <div className="grid gap-6 lg:grid-cols-2"><AttendanceBars rows={rows} /><AttendanceTrend rows={rows} threshold={75} /></div>
+      )}
+    </SectionCard>
+  )
+}
+
+/* ---------- attendance chart (legacy stacked bar, kept for the student view) ---------- */
 function AttendanceChart({ data, loading, single }) {
   const { t } = usePrefs()
   if (loading) return <div className="space-y-4">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
@@ -169,10 +202,8 @@ function AdminDashboard() {
         <StatCard loading={overview.loading} icon={BookOpen} label={t('kpi.classes')} value={o?.classes} hint={o && `${o.sessions} sessions scheduled`} to="/classes" />
         <StatCard loading={overview.loading} icon={UserCheck} label={t('kpi.avgAtt')} value={o?.attendancePercent} suffix="%" hint={o && `${o.attendanceWindows} QR sessions`} tone={o?.attendancePercent < 75 ? 'danger' : 'success'} to="/reports" />
       </div>
-      <div className="mt-6 grid gap-4 lg:grid-cols-3">
-        <SectionCard className="lg:col-span-2" title={t('dash.chart')} icon={FileBarChart} action={<ViewAll to="/reports" />}>
-          <AttendanceChart data={analytics.data} loading={analytics.loading} />
-        </SectionCard>
+      <div className="mt-6"><DashCharts title={t('dash.chart')} /></div>
+      <div className="mt-4 grid gap-4">
         <SectionCard title={t('dash.lowAttendance')} icon={AlertTriangle} action={<ViewAll to="/reports?type=low" />}>
           <LowAttendance data={analytics.data} loading={analytics.loading} />
         </SectionCard>
@@ -241,9 +272,7 @@ function FacultyDashboard() {
         </div>
       </div>
       <div className="mt-4">
-        <SectionCard title={t('dash.chart')} icon={FileBarChart} action={<ViewAll to="/reports" />}>
-          <AttendanceChart data={analytics.data} loading={analytics.loading} />
-        </SectionCard>
+        <DashCharts title={t('dash.chart')} />
       </div>
     </div>
   )

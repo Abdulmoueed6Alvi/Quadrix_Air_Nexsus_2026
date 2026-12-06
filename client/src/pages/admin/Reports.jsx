@@ -6,7 +6,8 @@ import { useApi } from '@/lib/hooks'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
-import { Empty, ErrorBox, Loading, PageHeader, StatusBadge } from '@/components/common'
+import { Empty, ErrorBox, Loading, NoResults, PageHeader, StatusBadge } from '@/components/common'
+import { SearchBox } from '@/components/RecordFilters'
 
 function ReportDetail({ id, onChanged }) {
   const { data: r, loading, reload } = useApi(`/reports/${id}`)
@@ -59,18 +60,27 @@ export default function AdminReports() {
   const [status, setStatus] = useState('')
   const { data, loading, error, reload } = useApi('/reports' + (status ? `?status=${status}` : ''))
   const [selected, setSelected] = useState(null)
+  const [q, setQ] = useState('')
+  const [cls, setCls] = useState('')
+  const classes = [...new Map((data || []).filter((r) => r.class).map((r) => [r.class._id, r.class])).values()]
+  const rows = (data || []).filter((r) => (!cls || r.class?._id === cls) && (!q || `${r.reported?.name || ''} ${r.reporter?.name || ''} ${r.reason || ''} ${r.type || ''} ${r.class?.title || ''} ${r.class?.course || ''}`.toLowerCase().includes(q.toLowerCase())))
   return (
     <div>
       <PageHeader title="Reports & moderation" subtitle="Reports are allegations for human review, not automatic findings.">
-        <select className="rounded-md border bg-background px-2 py-1.5 text-sm" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by status">
+        <select className="h-10 rounded-md border border-input bg-card px-3 text-sm" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by status">
           <option value="">All</option><option value="submitted">Submitted</option><option value="under_review">Under review</option><option value="resolved">Resolved</option><option value="dismissed">Dismissed</option>
         </select>
       </PageHeader>
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <SearchBox id="mod-q" className="sm:w-80" value={q} onChange={setQ} placeholder="Student, reason, class or course code" />
+        {classes.length > 0 && <select className="h-10 rounded-md border border-input bg-card px-3 text-sm" value={cls} onChange={(e) => setCls(e.target.value)} aria-label="Filter by class"><option value="">All classes</option>{classes.map((c) => <option key={c._id} value={c._id}>{c.title}</option>)}</select>}
+        {data?.length > 0 && <span className="text-sm text-muted-foreground sm:ml-auto" aria-live="polite">{rows.length} of {data.length} reports</span>}
+      </div>
       <ErrorBox error={error} onRetry={reload} />
-      {loading ? <Loading /> : !data?.length ? <Empty icon={Flag} title="No reports" /> : (
+      {loading ? <Loading /> : !data?.length ? <Empty icon={Flag} title="No reports" text="Reports from teachers appear here for review." /> : !rows.length ? <NoResults query={q} onClear={() => { setQ(''); setCls('') }} /> : (
         <div className="grid gap-4 lg:grid-cols-[340px_1fr]">
           <div className="space-y-2">
-            {data.map((r) => (
+            {rows.map((r) => (
               <button key={r._id} onClick={() => setSelected(r._id)} className={`w-full rounded-lg border p-3 text-left text-sm transition-colors hover:bg-muted ${selected === r._id ? 'border-primary bg-muted' : ''}`}>
                 <div className="flex items-center justify-between gap-2"><span className="font-medium">{r.reported?.name}</span><StatusBadge status={r.status} /></div>
                 <p className="text-muted-foreground">{r.type} · {r.reason}</p>

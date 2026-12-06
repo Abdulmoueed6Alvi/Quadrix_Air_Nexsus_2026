@@ -136,7 +136,7 @@ export function JoinClassDialog({ onJoined }) {
 
 function NewClassDialog({ onCreated }) {
   const { t } = usePrefs()
-  const empty = { title: '', course: '', section: '', schedule: '' }
+  const empty = { title: '', course: '', section: '', schedule: '', department: '', campus: '' }
   const [open, setOpen] = useState(false)
   const [f, setF] = useState(empty)
   const [errors, setErrors] = useState({})
@@ -176,6 +176,7 @@ function NewClassDialog({ onCreated }) {
               {input('title', 'Class title', 'Database Systems', { required: true })}
               <div className="grid grid-cols-2 gap-3">{input('course', 'Course code', 'CS-220')}{input('section', 'Section', 'A')}</div>
               {input('schedule', 'Weekly schedule', 'Tue & Thu, 11:00-12:30')}
+              <div className="grid grid-cols-2 gap-3">{input('department', 'Department', 'Computer Science')}{input('campus', 'Campus', 'Main Campus')}</div>
               <DialogFooter><Button type="submit" disabled={busy}>{busy ? <Loader2 className="animate-spin" /> : <Plus />} {t('btn.createClass')}</Button></DialogFooter>
             </form>
           </>
@@ -192,15 +193,18 @@ export default function Classes() {
   const [q, setQ] = useState('')
   const [chip, setChip] = useState('all')
   const [sort, setSort] = useState('title')
+  const [dep, setDep] = useState('')
+  const [cmp, setCmp] = useState('')
+  const facets = useMemo(() => ({ deps: [...new Set((data || []).map((c) => c.department).filter(Boolean))].sort(), cmps: [...new Set((data || []).map((c) => c.campus).filter(Boolean))].sort() }), [data])
   const [view, setView] = useState(() => localStorage.getItem('uvc-class-view') || 'grid')
   const setViewSaved = (v) => { if (v) { setView(v); localStorage.setItem('uvc-class-view', v) } }
 
   const rows = useMemo(() => {
-    let r = (data || []).filter((c) => !q || `${c.title} ${c.course || ''} ${c.section || ''} ${c.faculty?.name || ''} ${c.code || ''}`.toLowerCase().includes(q.toLowerCase()))
+    let r = (data || []).filter((c) => !q || `${c.title} ${c.course || ''} ${c.section || ''} ${c.faculty?.name || ''} ${c.code || ''} ${c.department || ''} ${c.campus || ''}`.toLowerCase().includes(q.toLowerCase()) && (!dep || c.department === dep) && (!cmp || c.campus === cmp))
     if (chip === 'fav') r = r.filter((c) => favourites.includes(c._id))
     return [...r].sort((a, b) => (sort === 'newest' ? new Date(b.createdAt) - new Date(a.createdAt) : sort === 'course' ? (a.course || '').localeCompare(b.course || '') : a.title.localeCompare(b.title)))
-  }, [data, q, chip, sort, favourites])
-  const clear = () => { setQ(''); setChip('all') }
+  }, [data, q, chip, sort, favourites, dep, cmp])
+  const clear = () => { setQ(''); setChip('all'); setDep(''); setCmp('') }
 
   return (
     <div>
@@ -219,6 +223,8 @@ export default function Classes() {
           {[['all', t('filter.all')], ['fav', t('dash.favourites')]].map(([k, label]) => (
             <button key={k} onClick={() => setChip(k)} aria-pressed={chip === k} className={cn('h-9 rounded-full border px-4 text-sm font-medium transition-colors', chip === k ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:border-primary/50')}>{label}</button>
           ))}
+          {facets.deps.length > 0 && <select value={dep} onChange={(e) => setDep(e.target.value)} className="h-9 rounded-md border border-input bg-card px-2 text-sm" aria-label="Filter by department"><option value="">All departments</option>{facets.deps.map((d) => <option key={d}>{d}</option>)}</select>}
+          {facets.cmps.length > 0 && <select value={cmp} onChange={(e) => setCmp(e.target.value)} className="h-9 rounded-md border border-input bg-card px-2 text-sm" aria-label="Filter by campus"><option value="">All campuses</option>{facets.cmps.map((d) => <option key={d}>{d}</option>)}</select>}
           <select value={sort} onChange={(e) => setSort(e.target.value)} className="h-9 rounded-md border border-input bg-card px-2 text-sm" aria-label="Sort classes">
             <option value="title">Sort: A to Z</option><option value="course">Sort: course code</option><option value="newest">Sort: newest</option>
           </select>

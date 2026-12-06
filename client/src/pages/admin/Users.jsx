@@ -11,8 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { ErrorBox, initials, Loading, NoResults, PageHeader, StatusBadge } from '@/components/common'
+import { ErrorBox, Loading, NoResults, PageHeader, StatusBadge, UserAvatar } from '@/components/common'
 
 const sel = 'h-11 rounded-md border bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
@@ -60,19 +59,25 @@ export default function AdminUsers() {
   const [params] = useSearchParams()
   const [status, setStatus] = useState(params.get('status') || '')
   const [q, setQ] = useState(params.get('q') || '')
-  const qs = new URLSearchParams(Object.entries({ role, status }).filter(([, v]) => v)).toString()
+  const [dep, setDep] = useState('')
+  const [cmp, setCmp] = useState('')
+  const qs = new URLSearchParams(Object.entries({ role, status, department: dep, campus: cmp }).filter(([, v]) => v)).toString()
   const { data, loading, error, reload } = useApi('/admin/users' + (qs ? '?' + qs : ''))
   async function update(id, body) {
     try { await api.patch(`/admin/users/${id}`, body); toast.success('User updated'); reload() } catch (e) { toast.error(errMsg(e)) }
   }
-  const rows = (data || []).filter((u) => !q || `${u.name} ${u.email} ${u.department || ''}`.toLowerCase().includes(q.toLowerCase()))
+  const rows = (data || []).filter((u) => !q || `${u.name} ${u.email} ${u.department || ''} ${u.campus || ''} ${u.studentId || ''}`.toLowerCase().includes(q.toLowerCase()))
+  const all = useApi('/admin/users')
+  const facets = { deps: [...new Set((all.data || []).map((u) => u.department).filter(Boolean))].sort(), cmps: [...new Set((all.data || []).map((u) => u.campus).filter(Boolean))].sort() }
   return (
     <div>
       <PageHeader title="Users" subtitle="Add users, assign roles and manage account status."><InviteDialog onDone={reload} /></PageHeader>
       <div className="mb-4 flex flex-wrap gap-2">
-        <div className="relative w-full sm:w-72"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input placeholder="Search name, email, department" value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" aria-label="Search users" /></div>
+        <div className="relative w-full sm:w-72"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input placeholder="Name, email, student ID, department" value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" aria-label="Search users" /></div>
         <select className={sel} value={role} onChange={(e) => setRole(e.target.value)} aria-label="Filter by role"><option value="">All roles</option><option value="admin">Admin</option><option value="faculty">Teacher</option><option value="student">Student</option></select>
         <span className="ml-auto self-center text-sm text-muted-foreground" aria-live="polite">{rows.length} {rows.length === 1 ? 'user' : 'users'}</span>
+        <select className={sel} value={dep} onChange={(e) => setDep(e.target.value)} aria-label="Filter by department"><option value="">All departments</option>{facets.deps.map((d) => <option key={d}>{d}</option>)}</select>
+        <select className={sel} value={cmp} onChange={(e) => setCmp(e.target.value)} aria-label="Filter by campus"><option value="">All campuses</option>{facets.cmps.map((d) => <option key={d}>{d}</option>)}</select>
         <select className={sel} value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by status"><option value="">All statuses</option><option value="active">Active</option><option value="pending">Pending</option><option value="invited">Invited</option><option value="suspended">Suspended</option></select>
       </div>
       <ErrorBox error={error} onRetry={reload} />
@@ -83,7 +88,7 @@ export default function AdminUsers() {
             <TableBody>
               {rows.map((u) => (
                 <TableRow key={u._id}>
-                  <TableCell><div className="flex items-center gap-3"><Avatar><AvatarFallback>{initials(u.name || u.email)}</AvatarFallback></Avatar><div className="min-w-0"><p className="font-medium">{u.name || '-'}</p><p className="truncate text-xs text-muted-foreground">{u.email}</p></div></div></TableCell>
+                  <TableCell><div className="flex items-center gap-3"><UserAvatar user={u} className="size-10" /><div className="min-w-0"><p className="font-medium">{u.name || '-'}</p><p className="truncate text-xs text-muted-foreground">{u.studentId ? `${u.studentId} · ` : ''}{u.email}</p></div></div></TableCell>
                   <TableCell>
                     <select className={sel} value={u.role} disabled={u._id === me._id} onChange={(e) => update(u._id, { role: e.target.value })} aria-label={`Role of ${u.email}`}>
                       <option value="admin">Admin</option><option value="faculty">Teacher</option><option value="student">Student</option>
