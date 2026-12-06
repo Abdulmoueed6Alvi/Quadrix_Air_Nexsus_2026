@@ -15,6 +15,7 @@ export const User = model('User', new Schema({
   department: String,
   campus: String,
   avatar: String, // profile picture (https image URL)
+  studentId: { type: String, unique: true, sparse: true }, // e.g. STU-2026-0412 (students only)
 }, { timestamps: true }))
 
 // approved email domains, configured separately for students and faculty
@@ -29,6 +30,8 @@ export const Class = model('Class', new Schema({
   course: String,
   section: String,
   schedule: String,
+  department: String,
+  campus: String,
   code: { type: String, unique: true },
   faculty: ref('User', { required: true }),
 }, { timestamps: true }))
@@ -69,6 +72,8 @@ export const Attendance = model('Attendance', new Schema({
   method: { type: String, enum: ['qr', 'manual'], default: 'qr' },
   markedBy: ref('User'),
   at: { type: Date, default: Date.now },
+  // every teacher correction is kept (from -> to, who, when, why)
+  corrections: [new Schema({ from: String, to: String, by: ref('User'), byName: String, at: { type: Date, default: Date.now }, reason: String }, { _id: false })],
 }, { timestamps: true }).index({ session: 1, student: 1 }, { unique: true }))
 
 // join / leave history of a live class (connection history, not proof of attention)

@@ -3,7 +3,8 @@
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 
-const TEAL = [14, 74, 69], INK = [18, 33, 31], GREY = [91, 107, 103], SOFT = [230, 240, 238]
+const TEAL = [15, 45, 77], INK = [15, 30, 46], GREY = [90, 107, 125], SOFT = [232, 238, 245], AMBER = [217, 119, 6]
+const C_PRESENT = [27, 122, 77], C_LATE = [183, 121, 31], C_ABSENT = [180, 35, 24], RULE = [226, 232, 240]
 const university = () => { try { return JSON.parse(localStorage.getItem('uvc-university'))?.name || 'Your University' } catch { return 'Your University' } }
 
 export function reportRef(prefix = 'RPT') {
@@ -14,12 +15,67 @@ export function reportRef(prefix = 'RPT') {
 
 function mark(doc, x, y, s = 28) {
   doc.setFillColor(...TEAL); doc.roundedRect(x, y, s, s, 6, 6, 'F')
-  doc.setTextColor(230, 240, 238); doc.setFont('helvetica', 'bold'); doc.setFontSize(s * 0.36)
-  doc.text('UVC', x + s / 2, y + s / 2 + s * 0.12, { align: 'center' })
+  doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(s * 0.34)
+  doc.text('UVC', x + s / 2, y + s / 2 + s * 0.06, { align: 'center' })
+  doc.setFillColor(...AMBER); doc.roundedRect(x + s * 0.31, y + s * 0.68, s * 0.38, s * 0.05, 1, 1, 'F')
 }
 
-// returns { doc, ref, filename, save(), blob() }
-export function buildReport({ title, subtitle, meta = [], summary = [], columns, rows, note, prefix = 'RPT', filename, landscape = false }) {
+// grouped bars: Present / Late / Absent % per class (light-theme status colours, 2pt gaps, legend)
+function drawBars(doc, data, x, y, w, h) {
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...INK); doc.text('Attendance by class', x, y)
+  legend(doc, [['Present', C_PRESENT], ['Late', C_LATE], ['Absent', C_ABSENT]], x + w, y)
+  const L = 26, T = y + 14, ph = h - 40, pw = w - L
+  axis(doc, x + L, T, pw, ph)
+  if (!data.length) return
+  const g = pw / data.length, bw = Math.min(16, (g - 14) / 3)
+  data.forEach((d, i) => {
+    const gx = x + L + i * g + (g - (bw * 3 + 4)) / 2
+    ;[['presentPct', C_PRESENT], ['latePct', C_LATE], ['absentPct', C_ABSENT]].forEach(([k, c], j) => {
+      const bh = (d[k] / 100) * ph, bx = gx + j * (bw + 2)
+      if (bh > 0) { doc.setFillColor(...c); doc.rect(bx, T + ph - bh, bw, bh, 'F') }
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(...GREY); doc.text(String(d[k]), bx + bw / 2, T + ph - bh - 2, { align: 'center' })
+    })
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...INK)
+    doc.text(doc.splitTextToSize(String(d.label), g - 4)[0], x + L + i * g + g / 2, T + ph + 11, { align: 'center' })
+  })
+}
+// attendance % trend with the dashed threshold line
+function drawTrend(doc, pts, threshold, x, y, w, h) {
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...INK); doc.text('Attendance trend' + (pts[0]?.mode === 'week' ? ' (by week)' : ' (by date)'), x, y)
+  legend(doc, [['Attendance %', TEAL], ['Late %', C_LATE], [threshold + '% target', C_ABSENT]], x + w, y + 12)
+  const L = 26, T = y + 22, ph = h - 48, pw = w - L - 6
+  axis(doc, x + L, T, pw + 6, ph)
+  const px = (i) => x + L + (pts.length < 2 ? pw / 2 : (i / (pts.length - 1)) * pw), py = (v) => T + ph - (v / 100) * ph
+  doc.setDrawColor(...C_ABSENT); doc.setLineWidth(1); doc.setLineDashPattern([4, 3], 0); doc.line(x + L, py(threshold), x + L + pw + 6, py(threshold)); doc.setLineDashPattern([], 0)
+  const path = (key, c) => { doc.setDrawColor(...c); doc.setLineWidth(1.5); for (let i = 1; i < pts.length; i++) doc.line(px(i - 1), py(pts[i - 1][key]), px(i), py(pts[i][key])) }
+  path('latePercentage', C_LATE); path('percentage', TEAL)
+  const every = Math.max(1, Math.ceil(pts.length / 8))
+  pts.forEach((p, i) => {
+    doc.setFillColor(...(p.percentage < threshold ? C_ABSENT : TEAL)); doc.circle(px(i), py(p.percentage), 2.6, 'F')
+    if (i % every === 0) { doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(...GREY); doc.text(p.label.replace('Wk of ', ''), px(i), T + ph + 11, { align: 'center' }) }
+  })
+  doc.setLineWidth(0.5)
+}
+function axis(doc, x, y, w, h) {
+  doc.setLineWidth(0.5); doc.setDrawColor(...RULE)
+  ;[0, 25, 50, 75, 100].forEach((v) => {
+    const yy = y + h - (v / 100) * h
+    doc.line(x, yy, x + w, yy); doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(...GREY); doc.text(v + '%', x - 4, yy + 2, { align: 'right' })
+  })
+}
+function legend(doc, items, right, y) {
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(7)
+  let x = right
+  for (const [label, c] of [...items].reverse()) {
+    x -= doc.getTextWidth(label)
+    doc.setTextColor(...GREY); doc.text(label, x, y); x -= 10
+    doc.setFillColor(...c); doc.rect(x, y - 6, 7, 7, 'F'); x -= 10
+  }
+}
+
+// returns { doc, ref, filename, save(), data() }
+// charts: { bars: byClass(rows), trend: trend(rows), threshold } draws both charts above the table
+export function buildReport({ title, subtitle, meta = [], summary = [], columns, rows, note, prefix = 'RPT', filename, landscape = false, charts }) {
   const doc = new jsPDF({ unit: 'pt', format: 'a4', orientation: landscape ? 'landscape' : 'portrait' })
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 40
   const ref = reportRef(prefix)
@@ -54,16 +110,25 @@ export function buildReport({ title, subtitle, meta = [], summary = [], columns,
     })
     y += 60
   }
+  if (charts && (charts.bars?.length || charts.trend?.length)) {
+    const ch = 180, gap = 24, both = charts.bars && charts.trend
+    if (y + ch > H - 60) { doc.addPage(); y = 50 }
+    const cw = both ? (W - 2 * M - gap) / 2 : W - 2 * M
+    if (charts.bars) drawBars(doc, charts.bars, M, y + 10, cw, ch)
+    if (charts.trend) drawTrend(doc, charts.trend, charts.threshold ?? 75, both ? M + cw + gap : M, y + 10, cw, ch)
+    y += ch + 16
+  }
   autoTable(doc, {
     startY: y, head: [columns], body: rows, margin: { left: M, right: M, bottom: 50 },
-    styles: { fontSize: 9, cellPadding: 5, textColor: INK, lineColor: [226, 231, 228], lineWidth: 0.5 },
+    styles: { fontSize: 9, cellPadding: 5, textColor: INK, lineColor: RULE, lineWidth: 0.5 },
     headStyles: { fillColor: TEAL, textColor: 255, fontStyle: 'bold' },
-    alternateRowStyles: { fillColor: [246, 247, 245] },
+    alternateRowStyles: { fillColor: [245, 247, 250] },
     didParseCell: (d) => {
       if (d.section !== 'body') return
       const v = String(d.cell.raw).toLowerCase()
       if (v === 'present') d.cell.styles.textColor = [27, 122, 77]
       if (v === 'late') d.cell.styles.textColor = [138, 90, 18]
+      if (v === 'present' || v === 'late' || v === 'absent') d.cell.styles.fontStyle = 'bold'
       if (v === 'absent' || v === 'yes') d.cell.styles.textColor = [180, 35, 24]
     },
   })

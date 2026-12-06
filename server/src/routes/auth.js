@@ -1,9 +1,19 @@
+import crypto from 'node:crypto'
 import { Router } from 'express'
 import { z } from 'zod'
 import { Domain, User } from '../models.js'
 import { audit, authenticate, HttpError, parse } from '../util.js'
 
 const r = Router()
+
+// student IDs look like STU-2026-04127; retried on the rare clash
+export async function assignStudentId(user) {
+  for (let i = 0; i < 5; i++) {
+    user.studentId = `STU-${new Date().getFullYear()}-${String(crypto.randomInt(0, 100000)).padStart(5, '0')}`
+    try { return await user.save() } catch (e) { if (e.code !== 11000) throw e }
+  }
+  throw new HttpError(500, 'Could not assign a student ID, try again')
+}
 
 // who am I? Works for unverified / unregistered users too, so the client can show the right screen.
 r.get('/me', authenticate, (req, res) => {
@@ -55,6 +65,7 @@ r.post('/register', authenticate, async (req, res) => {
     }
     user = await User.create({ uid: req.fb.uid, email, name, role, status })
   }
+  if (user.role === 'student' && !user.studentId) await assignStudentId(user)
   await audit(user, 'user.register', 'User', { role: user.role, status: user.status })
   res.status(201).json({ user })
 })

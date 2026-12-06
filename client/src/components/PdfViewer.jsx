@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
-export default function PdfViewer({ open, onOpenChange, url, data, title, filename, onDownload }) {
+export default function PdfViewer({ open, onOpenChange, url, data, title, filename, onDownload, extraActions }) {
   const [doc, setDoc] = useState(null)
   const [error, setError] = useState('')
   const [page, setPage] = useState(1)
@@ -42,7 +42,7 @@ export default function PdfViewer({ open, onOpenChange, url, data, title, filena
     setRendering(true)
     const p = await doc.getPage(page)
     const base = p.getViewport({ scale: 1 })
-    const s = fit ? Math.max(0.4, (wrap.current.clientWidth - 32) / base.width) : scale
+    const s = fit ? Math.max(0.4, (wrap.current.clientWidth - (window.innerWidth < 640 ? 16 : 32)) / base.width) : scale
     const viewport = p.getViewport({ scale: s })
     const ratio = window.devicePixelRatio || 1
     const c = canvas.current
@@ -95,7 +95,7 @@ export default function PdfViewer({ open, onOpenChange, url, data, title, filena
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent showCloseButton={false} className="flex h-[92vh] max-w-[min(1100px,96vw)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(1100px,96vw)]"
+      <DialogContent showCloseButton={false} className="flex h-[100dvh] max-w-full flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-[92vh] sm:max-w-[min(1100px,96vw)] sm:rounded-lg"
         onKeyDown={(e) => { if (e.target.tagName === 'INPUT') return; if (e.key === 'ArrowRight') setPage((p) => Math.min(n, p + 1)); if (e.key === 'ArrowLeft') setPage((p) => Math.max(1, p - 1)) }}>
         <div className="glass flex flex-wrap items-center gap-2 border-b px-3 py-2">
           <div className="min-w-0 flex-1">
@@ -112,12 +112,13 @@ export default function PdfViewer({ open, onOpenChange, url, data, title, filena
             <Button variant="ghost" size="icon-sm" aria-label="Zoom out" onClick={() => zoom(-0.2)}><ZoomOut /></Button>
             <span className="w-12 text-center text-xs font-semibold tabular-nums">{Math.round(scale * 100)}%</span>
             <Button variant="ghost" size="icon-sm" aria-label="Zoom in" onClick={() => zoom(0.2)}><ZoomIn /></Button>
-            <Button variant={fit ? 'secondary' : 'ghost'} size="sm" onClick={() => setFit(true)} aria-pressed={fit}><MoveHorizontal /> Fit width</Button>
+            <Button variant={fit ? 'secondary' : 'ghost'} size="sm" onClick={() => setFit(true)} aria-pressed={fit}><MoveHorizontal /> <span className="hidden sm:inline">Fit width</span></Button>
           </div>
-          <Button variant="outline" size="sm" onClick={() => (onDownload ? onDownload() : downloadFile(url, filename || title))}><Download /> Download</Button>
+          <Button variant="outline" size="sm" onClick={() => (onDownload ? onDownload() : downloadFile(url, filename || title))}><Download /> <span className="hidden sm:inline">Download</span><span className="sm:hidden">PDF</span></Button>
+          {extraActions}
           <Button variant="ghost" size="icon-sm" aria-label="Close viewer" onClick={() => onOpenChange(false)}><X /></Button>
         </div>
-        <div ref={wrap} className="scrollbar-slim relative flex-1 overflow-auto bg-muted p-4">
+        <div ref={wrap} className="scrollbar-slim relative flex-1 touch-pan-x touch-pan-y overflow-auto bg-muted p-2 sm:p-4">
           {error ? (
             <div className="mx-auto mt-16 max-w-sm rounded-xl border bg-card p-6 text-center">
               <p className="font-semibold">{error}</p>
@@ -134,12 +135,12 @@ export default function PdfViewer({ open, onOpenChange, url, data, title, filena
           )}
         </div>
         <div className="flex items-center justify-center gap-3 border-t bg-card px-3 py-2">
-          <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft /> Previous</Button>
+          <Button variant="outline" size="sm" aria-label="Previous page" disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft /> <span className="hidden sm:inline">Previous</span></Button>
           <label className="flex items-center gap-2 text-sm">Page
             <Input type="number" min={1} max={n || 1} value={page} onChange={(e) => { const v = Number(e.target.value); if (v >= 1 && v <= n) setPage(v) }} className="h-9 w-16 text-center" aria-label="Current page" />
             of {n || '-'}
           </label>
-          <Button variant="outline" size="sm" disabled={page >= n} onClick={() => setPage(page + 1)}>Next <ChevronRight /></Button>
+          <Button variant="outline" size="sm" aria-label="Next page" disabled={page >= n} onClick={() => setPage(page + 1)}><span className="hidden sm:inline">Next</span> <ChevronRight /></Button>
         </div>
       </DialogContent>
     </Dialog>

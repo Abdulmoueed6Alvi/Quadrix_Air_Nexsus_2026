@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle, Ban, CalendarClock, Check, CheckCircle2, CircleCheck, CircleStop, CircleX, Clock, Eye,
-  GraduationCap, Loader2, Mail, MinusCircle, Radio, RefreshCw, SearchX, Send, UserMinus, X,
+  Loader2, Mail, MinusCircle, Radio, RefreshCw, SearchX, Send, UserMinus, X,
 } from 'lucide-react'
 import { cn } from 'cn'
 import { usePrefs } from '@/lib/prefs'
@@ -17,8 +17,10 @@ export function Logo({ className = 'size-10' }) {
   const { university } = usePrefs()
   if (university.logo) return <img src={university.logo} alt={`${university.name} logo`} className={cn('shrink-0 rounded-lg bg-white object-contain p-1', className)} />
   return (
-    <span className={cn('flex shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary', className)} aria-hidden="true">
-      <GraduationCap className="size-[55%]" />
+    // generic "UVC" monogram in navy (no university branding)
+    <span className={cn('relative flex shrink-0 flex-col items-center justify-center rounded-lg bg-[#0F2D4D] font-heading font-extrabold leading-none tracking-wide text-white ring-1 ring-white/10 [container-type:inline-size]', className)} aria-hidden="true">
+      <span className="text-[30cqw]">UVC</span>
+      <span className="mt-[6cqw] h-[5cqw] w-[38cqw] rounded-full bg-highlight" />
     </span>
   )
 }

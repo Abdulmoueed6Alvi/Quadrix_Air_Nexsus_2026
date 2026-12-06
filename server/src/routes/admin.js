@@ -37,6 +37,8 @@ r.get('/users', async (req, res) => {
   const q = {}
   if (req.query.role) q.role = req.query.role
   if (req.query.status) q.status = req.query.status
+  if (typeof req.query.department === 'string' && req.query.department) q.department = req.query.department
+  if (typeof req.query.campus === 'string' && req.query.campus) q.campus = req.query.campus
   res.json(await User.find(q).sort({ createdAt: -1 }).limit(500))
 })
 

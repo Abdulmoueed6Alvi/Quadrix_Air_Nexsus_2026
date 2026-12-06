@@ -89,6 +89,13 @@ try {
   r = await api('s1','GET',`/classes/${cls._id}/my-attendance`); check('student sees own attendance', r.s===200 && r.j.percentage===100)
   r = await api('fac','GET','/analytics/attendance'); check('analytics: per-class on-time / late split', r.s===200 && r.j.classes[0].onTime===1 && r.j.classes[0].late===1 && r.j.classes[0].percentage===100, JSON.stringify(r.j).slice(0,160))
   r = await api('s1','GET','/analytics/attendance'); check('analytics: student sees only own record', r.s===200 && r.j.classes[0].students===1 && r.j.classes[0].low.length===0)
+  r = await api('fac','PUT',`/sessions/${ses._id}/attendance/${stu[E.s2]._id}`,{status:'present', reason:'Arrived with a valid pass'}); check('late -> present correction is recorded', r.s===200 && r.j.corrections.length===2 && r.j.corrections[1].from==='late' && r.j.corrections[1].to==='present' && r.j.corrections[1].reason, JSON.stringify(r.j).slice(0,200))
+  r = await api('fac','PUT',`/sessions/${ses._id}/attendance/${stu[E.s2]._id}`,{status:'late'})
+  r = await api('fac','GET','/analytics/records'); check('records: one row per student per session with %', r.s===200 && r.j.rows.length===2 && r.j.rows.every(x=>x.percentage===100 && 'join' in x && 'minutes' in x && x.student.studentId), JSON.stringify(r.j).slice(0,200))
+  r = await api('fac','GET','/analytics/records?status=late'); check('records: status filter', r.s===200 && r.j.rows.length===1 && r.j.rows[0].status==='late')
+  r = await api('fac','GET','/analytics/records?q=Student%20s1'); check('records: search by student name', r.s===200 && r.j.rows.length===1 && r.j.rows[0].student.email===E.s1)
+  r = await api('s1','GET','/analytics/records'); check('records: student sees only own rows', r.s===200 && r.j.rows.length===1 && r.j.rows[0].student.email===E.s1)
+  r = await api('fac','GET','/analytics/records?from=2000-01-01&to=2000-01-02'); check('records: date range filter', r.s===200 && r.j.rows.length===0)
   r = await api('fac','POST',`/classes/${cls._id}/ai-insight`); check('AI/rule insight returns text', r.s===200 && r.j.text?.length>10, JSON.stringify(r.j).slice(0,100))
 
   r = await api('fac','POST',`/classes/${cls._id}/resources`,{title:'Week 1 slides',topic:'Week 1',url:'https://res.cloudinary.com/demo/raw/upload/sample.pdf'}); check('faculty publishes resource', r.s===201)

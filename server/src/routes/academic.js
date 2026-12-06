@@ -58,6 +58,8 @@ r.post('/classes', role('faculty'), async (req, res) => {
     course: z.string().trim().max(60).optional(),
     section: z.string().trim().max(30).optional(),
     schedule: z.string().trim().max(120).optional(),
+    department: z.string().trim().max(80).optional(),
+    campus: z.string().trim().max(80).optional(),
   }), req.body)
   const cls = await Class.create({ ...body, faculty: req.user._id, code: code6() })
   await audit(req.user, 'class.create', 'Class', { id: cls._id, title: cls.title })
@@ -86,7 +88,7 @@ r.get('/classes/:id', async (req, res) => {
 r.get('/classes/:id/roster', async (req, res) => {
   const a = await classAccess(req.user, req.params.id)
   if (!staff(a)) throw new HttpError(403, 'Forbidden')
-  const all = await Enrollment.find({ class: a.cls._id }).populate('student', 'name email department avatar').populate('removedBy', 'name').sort({ createdAt: 1 })
+  const all = await Enrollment.find({ class: a.cls._id }).populate('student', 'name email department campus avatar studentId').populate('removedBy', 'name').sort({ createdAt: 1 })
   res.json(all)
 })
 
@@ -238,13 +240,13 @@ r.get('/sessions/:id/attendance', async (req, res) => {
   const a = await sessionAccess(req.user, req.params.id)
   if (!staff(a)) throw new HttpError(403, 'Forbidden')
   const [enrolled, records] = await Promise.all([
-    Enrollment.find({ class: a.cls._id, status: 'enrolled' }).populate('student', 'name email avatar'),
+    Enrollment.find({ class: a.cls._id, status: 'enrolled' }).populate('student', 'name email avatar studentId'),
     Attendance.find({ session: a.session._id }),
   ])
   const byStudent = new Map(records.map((x) => [String(x.student), x]))
   res.json(enrolled.map((e) => {
     const rec = byStudent.get(String(e.student._id))
-    return { student: e.student, status: rec?.status || 'absent', method: rec?.method || null, at: rec?.at || null }
+    return { student: e.student, status: rec?.status || 'absent', method: rec?.method || null, at: rec?.at || null, corrections: rec?.corrections || [] }
   }))
 })
 
@@ -252,31 +254,38 @@ r.get('/sessions/:id/attendance', async (req, res) => {
 r.put('/sessions/:id/attendance/:studentId', role('faculty'), async (req, res) => {
   const a = await sessionAccess(req.user, req.params.id)
   ownerOnly(a)
-  const { status } = parse(z.object({ status: z.enum(['present', 'late', 'absent']) }), req.body)
+  const { status, reason } = parse(z.object({ status: z.enum(['present', 'late', 'absent']), reason: z.string().trim().max(200).optional() }), req.body)
   const en = await Enrollment.findOne({ class: a.cls._id, student: req.params.studentId, status: 'enrolled' })
   if (!en) throw new HttpError(404, 'Student is not enrolled')
-  await Attendance.findOneAndUpdate(
+  const prev = await Attendance.findOne({ session: a.session._id, student: req.params.studentId })
+  const from = prev?.status || 'absent'
+  const rec = await Attendance.findOneAndUpdate(
     { session: a.session._id, student: req.params.studentId },
-    { status, method: 'manual', markedBy: req.user._id, class: a.cls._id, at: new Date() },
-    { upsert: true },
+    {
+      $set: { status, method: 'manual', markedBy: req.user._id, class: a.cls._id, at: new Date() },
+      ...(from !== status && { $push: { corrections: { from, to: status, by: req.user._id, byName: req.user.name, at: new Date(), reason } } }),
+    },
+    { upsert: true, new: true },
   )
-  await audit(req.user, 'attendance.correct', 'Session', { session: a.session._id, student: req.params.studentId, status })
-  res.json({ ok: true })
+  await audit(req.user, 'attendance.correct', 'Session', { session: a.session._id, student: req.params.studentId, from, to: status, reason })
+  res.json({ ok: true, status: rec.status, corrections: rec.corrections })
 })
 
 async function summaryFor(classId, threshold = 75) {
   const windows = await AttendanceWindow.distinct('session', { class: classId })
   const conducted = windows.length
   const [enrolled, records] = await Promise.all([
-    Enrollment.find({ class: classId, status: 'enrolled' }).populate('student', 'name email avatar'),
+    Enrollment.find({ class: classId, status: 'enrolled' }).populate('student', 'name email avatar studentId department campus'),
     Attendance.find({ class: classId, session: { $in: windows } }),
   ])
   const students = enrolled.map((e) => {
     const mine = records.filter((x) => String(x.student) === String(e.student._id))
     const present = mine.filter((x) => x.status !== 'absent').length // attended (on time or late)
     const late = mine.filter((x) => x.status === 'late').length
+    // attendance % = (present + late) / sessions held; late % shown separately
     const pct = conducted ? Math.round((present / conducted) * 100) : 0
-    return { student: e.student, present, late, onTime: present - late, absent: conducted - present, percentage: pct, below: conducted > 0 && pct < threshold }
+    const latePct = conducted ? Math.round((late / conducted) * 100) : 0
+    return { student: e.student, present, late, onTime: present - late, absent: conducted - present, percentage: pct, latePercentage: latePct, below: conducted > 0 && pct < threshold }
   })
   return { sessions: conducted, threshold, students }
 }
@@ -298,7 +307,7 @@ r.get('/classes/:id/my-attendance', role('student'), async (req, res) => {
 r.get('/sessions/:id/participation', async (req, res) => {
   const a = await sessionAccess(req.user, req.params.id)
   if (!staff(a)) throw new HttpError(403, 'Forbidden')
-  const rows = await Participation.find({ session: a.session._id }).populate('student', 'name email avatar').sort({ joinedAt: 1 })
+  const rows = await Participation.find({ session: a.session._id }).populate('student', 'name email avatar studentId department campus').sort({ joinedAt: 1 })
   const now = Date.now()
   const map = new Map()
   for (const p of rows) {
@@ -393,10 +402,97 @@ r.get('/analytics/attendance', async (req, res) => {
       sessions: s.sessions, students: rows.length,
       onTime: sum('onTime'), late: sum('late'), absent: sum('absent'),
       percentage: possible ? Math.round((sum('present') / possible) * 100) : null,
+      latePercentage: possible ? Math.round((sum('late') / possible) * 100) : null,
       low: u.role === 'student' ? [] : rows.filter((x) => x.below).map((x) => ({ student: x.student, percentage: x.percentage, late: x.late, absent: x.absent })),
     })
   }
   res.json({ threshold, classes: out })
+})
+
+// one row per (student, attendance session) in the user's scope, for reports, charts and CSV.
+// Filters: from, to (YYYY-MM-DD), class, department, campus, status, q (name / student ID / class / course code).
+// "Attendance %" is per student per class over the sessions in the chosen date range.
+r.get('/analytics/records', async (req, res) => {
+  const u = req.user
+  const f = parse(z.object({
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    class: z.string().regex(/^[a-f\d]{24}$/i).optional(), department: z.string().max(80).optional(), campus: z.string().max(80).optional(),
+    status: z.enum(['present', 'late', 'absent']).optional(), q: z.string().trim().max(80).optional(),
+    threshold: z.coerce.number().min(1).max(100).default(75),
+  }), req.query)
+  const base = {} // what this role may see at all
+  if (u.role === 'faculty') base.faculty = u._id
+  if (u.role === 'student') base._id = { $in: await Enrollment.distinct('class', { student: u._id, status: 'enrolled' }) }
+  const scope = { ...base }
+  if (f.class) scope._id = base._id ? { $in: base._id.$in.filter((id) => String(id) === f.class) } : f.class
+  if (f.department) scope.department = f.department
+  if (f.campus) scope.campus = f.campus
+  const classes = await Class.find(scope).populate('faculty', 'name').lean()
+  const classIds = classes.map((c) => c._id)
+  const held = await AttendanceWindow.distinct('session', { class: { $in: classIds } })
+  const when = {}
+  if (f.from) when.$gte = new Date(f.from + 'T00:00:00')
+  if (f.to) when.$lte = new Date(f.to + 'T23:59:59.999')
+  const sessions = await Session.find({ _id: { $in: held }, ...(f.from || f.to ? { startsAt: when } : {}) }).sort({ startsAt: 1 }).lean()
+  const sids = sessions.map((s) => s._id)
+  const [enrolled, records, parts] = await Promise.all([
+    Enrollment.find({ class: { $in: classIds }, status: 'enrolled', ...(u.role === 'student' && { student: u._id }) }).populate('student', 'name email studentId department campus').lean(),
+    Attendance.find({ session: { $in: sids } }).lean(),
+    Participation.find({ session: { $in: sids } }).lean(),
+  ])
+  const recOf = new Map(records.map((x) => [`${x.session}:${x.student}`, x]))
+  const partOf = new Map()
+  for (const p of parts) {
+    const k = `${p.session}:${p.student}`
+    const e = partOf.get(k) || { join: p.joinedAt, leave: p.leftAt, ms: 0 }
+    if (p.joinedAt < e.join) e.join = p.joinedAt
+    if (!e.leave || (p.leftAt && p.leftAt > e.leave)) e.leave = p.leftAt || e.leave
+    e.ms += (p.leftAt || new Date()).getTime() - p.joinedAt.getTime()
+    partOf.set(k, e)
+  }
+  const clsOf = new Map(classes.map((c) => [String(c._id), c]))
+  let rows = []
+  for (const s of sessions) {
+    const c = clsOf.get(String(s.class))
+    for (const e of enrolled) {
+      if (String(e.class) !== String(s.class) || !e.student) continue
+      const k = `${s._id}:${e.student._id}`
+      const rec = recOf.get(k), p = partOf.get(k)
+      rows.push({
+        student: { _id: e.student._id, name: e.student.name, email: e.student.email, studentId: e.student.studentId || '', department: e.student.department || '', campus: e.student.campus || '' },
+        class: { _id: c._id, title: c.title, course: c.course || '', section: c.section || '', department: c.department || '', campus: c.campus || '', faculty: c.faculty?.name || '' },
+        session: { _id: s._id, title: s.title, startsAt: s.startsAt, startedAt: s.startedAt || null },
+        status: rec?.status || 'absent', method: rec?.method || null, at: rec?.at || null, corrected: !!rec?.corrections?.length,
+        join: p?.join || null, leave: p?.leave || null, minutes: p ? Math.round(p.ms / 60000) : 0,
+      })
+    }
+  }
+  // attendance % per student per class within the range (before status/search filters, so % stays true)
+  const agg = new Map()
+  for (const x of rows) {
+    const k = `${x.student._id}:${x.class._id}`
+    const a = agg.get(k) || { held: 0, attended: 0, late: 0 }
+    a.held += 1
+    if (x.status !== 'absent') a.attended += 1
+    if (x.status === 'late') a.late += 1
+    agg.set(k, a)
+  }
+  for (const x of rows) {
+    const a = agg.get(`${x.student._id}:${x.class._id}`)
+    x.percentage = Math.round((a.attended / a.held) * 100)
+    x.latePercentage = Math.round((a.late / a.held) * 100)
+    x.below = x.percentage < f.threshold
+  }
+  if (f.status) rows = rows.filter((x) => x.status === f.status)
+  if (f.q) {
+    const q = f.q.toLowerCase()
+    rows = rows.filter((x) => [x.student.name, x.student.email, x.student.studentId, x.class.title, x.class.course].some((v) => String(v || '').toLowerCase().includes(q)))
+  }
+  const facets = {
+    departments: (await Class.distinct('department', base)).filter(Boolean).sort(),
+    campuses: (await Class.distinct('campus', base)).filter(Boolean).sort(),
+  }
+  res.json({ threshold: f.threshold, generatedAt: new Date(), rows, facets })
 })
 
 // short AI explanation of attendance patterns (assistance only)

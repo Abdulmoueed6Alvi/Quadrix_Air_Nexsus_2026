@@ -147,7 +147,7 @@ async function audit(actor, action, entity, detail, when) {
 // ---------- course content ----------
 const CLASSES = [
   {
-    title: 'Introduction to Programming', course: 'CS-101', section: 'A', schedule: 'Mon & Wed 09:00-10:30', fac: 'fac1',
+    title: 'Introduction to Programming', course: 'CS-101', section: 'A', schedule: 'Mon & Wed 09:00-10:30', fac: 'fac1', department: 'Computer Science', campus: 'Main Campus',
     roster: ['std1', 'std2', 'std3', 'std4', 'std5', 'std6', 'std7', 'std8'],
     topics: ['Variables, types and expressions', 'Conditions and loops', 'Functions and scope', 'Lists and dictionaries', 'Files and error handling'],
     notes: [
@@ -165,7 +165,7 @@ const CLASSES = [
     ],
   },
   {
-    title: 'Database Systems', course: 'CS-220', section: 'B', schedule: 'Tue & Thu 11:00-12:30', fac: 'fac2',
+    title: 'Database Systems', course: 'CS-220', section: 'B', schedule: 'Tue & Thu 11:00-12:30', fac: 'fac2', department: 'Software Engineering', campus: 'City Campus',
     roster: ['std1', 'std2', 'std4', 'std5', 'std6', 'std7'],
     topics: ['The relational model', 'SQL: SELECT and filtering', 'Joins and relationships', 'Normalisation', 'Transactions and indexing'],
     notes: [
@@ -182,7 +182,7 @@ const CLASSES = [
     ],
   },
   {
-    title: 'Data Structures', course: 'CS-210', section: 'A', schedule: 'Fri 10:00-13:00', fac: 'fac1',
+    title: 'Data Structures', course: 'CS-210', section: 'A', schedule: 'Fri 10:00-13:00', fac: 'fac1', department: 'Computer Science', campus: 'Main Campus',
     roster: ['std1', 'std2', 'std3', 'std6', 'std8'],
     topics: ['Arrays and complexity', 'Linked lists', 'Stacks and queues', 'Trees and binary search'],
     notes: [
@@ -255,8 +255,10 @@ async function main() {
   // ---- users ----
   const admin = await User.findOneAndUpdate({ email: ADMIN }, { $setOnInsert: { email: ADMIN, role: 'admin', status: 'active', name: 'Campus Administrator' } }, { upsert: true, returnDocument: 'after' })
   const U = {}
-  for (const u of LOGIN_USERS) U[u.tag] = await User.create({ uid: accounts[u.tag].uid, email: plus(u.tag), name: u.name, role: u.role, status: 'active', department: u.department, campus: u.campus, createdAt: at(now - 32 * DAY) })
-  for (const u of ROSTER_ONLY) U[u.tag] = await User.create({ email: plus(u.tag), name: u.name, role: 'student', status: 'active', department: u.department, campus: u.campus, createdAt: at(now - 31 * DAY) })
+  let sidN = 1040
+  const sid = () => `STU-2026-${String(sidN++).padStart(5, '0')}`
+  for (const u of LOGIN_USERS) U[u.tag] = await User.create({ uid: accounts[u.tag].uid, email: plus(u.tag), name: u.name, role: u.role, status: 'active', department: u.department, campus: u.campus, ...(u.role === 'student' && { studentId: sid() }), createdAt: at(now - 32 * DAY) })
+  for (const u of ROSTER_ONLY) U[u.tag] = await User.create({ email: plus(u.tag), name: u.name, role: 'student', status: 'active', department: u.department, campus: u.campus, studentId: sid(), createdAt: at(now - 31 * DAY) })
   const pendingFac = await User.create({ email: plus('fac3'), name: 'Dr. Kamran Yousuf', role: 'faculty', status: 'pending', department: 'Business Administration', campus: 'City Campus' })
   await User.create({ email: plus('fac4'), name: 'Ms. Hina Aslam', role: 'faculty', status: 'invited', department: 'Electrical Engineering', campus: 'Main Campus' })
 
@@ -273,7 +275,7 @@ async function main() {
   const classes = []
   for (const [ci, def] of CLASSES.entries()) {
     const faculty = U[def.fac]
-    const cls = await Class.create({ title: def.title, course: def.course, section: def.section, schedule: def.schedule, code: code(), faculty: faculty._id, createdAt: at(now - 30 * DAY) })
+    const cls = await Class.create({ title: def.title, course: def.course, section: def.section, schedule: def.schedule, department: def.department, campus: def.campus, code: code(), faculty: faculty._id, createdAt: at(now - 30 * DAY) })
     classes.push(cls)
     await audit(faculty, 'class.create', 'Class', { id: cls._id, title: cls.title }, now - 30 * DAY)
     for (const [i, s] of def.roster.entries()) {
