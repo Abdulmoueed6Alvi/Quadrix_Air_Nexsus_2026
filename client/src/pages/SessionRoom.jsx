@@ -295,22 +295,35 @@ function AttendancePanel({ session }) {
   const [filter, setFilter] = useState('')
   const live = session.status !== 'ended'
 
+  // the device clock can be off by minutes, so all countdowns use server time (skew = server - device)
+  const skew = useRef(0)
+  useEffect(() => { if (win.data?.serverNow) skew.current = new Date(win.data.serverNow).getTime() - Date.now() }, [win.data])
+  const lastAuto = useRef(0)
   const open = useCallback(async (quiet) => {
     setOpening(true)
-    try { const { data } = await api.post(`/sessions/${session._id}/attendance/start`, { minutes: 1 }); win.setData(data); if (!quiet) toast.success('QR attendance is open. The code changes every 60 seconds.') } catch (e) { toast.error(errMsg(e)) } finally { setOpening(false) }
+    try {
+      const { data } = await api.post(`/sessions/${session._id}/attendance/start`, { minutes: 1 })
+      // older servers send no serverNow: the window was created just now and lasts 60 s
+      skew.current = data.serverNow ? new Date(data.serverNow).getTime() - Date.now() : new Date(data.expiresAt).getTime() - 60_000 - Date.now()
+      setNow(Date.now() + skew.current)
+      win.setData(data)
+      if (!quiet) toast.success('QR attendance is open. The code changes every 60 seconds.')
+    } catch (e) { toast.error(errMsg(e)) } finally { setOpening(false) }
   }, [session._id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const active = win.data && new Date(win.data.expiresAt).getTime() > now
   const left = active ? Math.max(0, Math.round((new Date(win.data.expiresAt).getTime() - now) / 1000)) : 0
   useEffect(() => {
-    const i = setInterval(() => setNow(Date.now()), 1000)
+    const i = setInterval(() => setNow(Date.now() + skew.current), 1000)
     return () => clearInterval(i)
   }, [])
-  // refresh the list while the window is open, and rotate the code when it expires
+  // refresh the list while the window is open, and rotate the code when it expires (at most once every 15 s)
   useEffect(() => { if (active && left % 5 === 0) list.reload() }, [left]) // eslint-disable-line react-hooks/exhaustive-deps
   const rotated = useRef(null)
   useEffect(() => {
-    if (win.data && !active && rotate && live && rotated.current !== win.data.token) { rotated.current = win.data.token; open(true) }
+    if (win.data && !active && rotate && live && rotated.current !== win.data.token && Date.now() - lastAuto.current > 15_000) {
+      rotated.current = win.data.token; lastAuto.current = Date.now(); open(true)
+    }
   }, [active, rotate, live, win.data, open])
 
   const url = active ? `${window.location.origin}/attend/${win.data.token}` : ''

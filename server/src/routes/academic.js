@@ -197,14 +197,14 @@ r.post('/sessions/:id/attendance/start', role('faculty'), async (req, res) => {
     token: crypto.randomBytes(9).toString('base64url'), expiresAt: new Date(Date.now() + minutes * 60_000),
   })
   await audit(req.user, 'attendance.start', 'Session', { session: a.session._id, minutes })
-  res.status(201).json({ token: w.token, expiresAt: w.expiresAt })
+  res.status(201).json({ token: w.token, expiresAt: w.expiresAt, serverNow: new Date() })
 })
 
 r.get('/sessions/:id/attendance/window', async (req, res) => {
   const a = await sessionAccess(req.user, req.params.id)
   if (!staff(a)) throw new HttpError(403, 'Forbidden')
   const w = await AttendanceWindow.findOne({ session: a.session._id, expiresAt: { $gt: new Date() } }).sort({ createdAt: -1 })
-  res.json(w ? { token: w.token, expiresAt: w.expiresAt } : null)
+  res.json(w ? { token: w.token, expiresAt: w.expiresAt, serverNow: new Date() } : null)
 })
 
 // student scans the QR code
