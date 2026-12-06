@@ -1,4 +1,4 @@
-mport { useState } from 'react'
+import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Search, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
