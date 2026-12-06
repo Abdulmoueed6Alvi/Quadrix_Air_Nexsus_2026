@@ -20,26 +20,28 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { downloadCsv, Empty, ErrorBox, initials, Loading, NoResults, StatusBadge } from '@/components/common'
+import { downloadCsv, Empty, ErrorBox, Loading, NoResults, StatusBadge, UserAvatar } from '@/components/common'
+import { useAuth } from '@/lib/auth'
 import ReportDialog from '@/components/ReportDialog'
 
 const time = (d) => (d ? new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-')
 
-function VideoTile({ stream, name, role, muted, mirrored, small }) {
+function VideoTile({ stream, name, label, avatar, role, muted, mirrored, small }) {
   const ref = useRef(null)
   useEffect(() => { if (ref.current && ref.current.srcObject !== stream) ref.current.srcObject = stream || null }, [stream])
   const hasVideo = stream?.getVideoTracks().some((t) => t.enabled && t.readyState === 'live')
   return (
     <div className="relative aspect-video overflow-hidden rounded-xl bg-black/90 ring-1 ring-border">
       <video ref={ref} autoPlay playsInline muted={muted} className={cn('h-full w-full object-cover', mirrored && '-scale-x-100', !hasVideo && 'opacity-0')} />
-      {!hasVideo && <div className="absolute inset-0 flex items-center justify-center"><span className={cn('flex items-center justify-center rounded-full bg-primary font-semibold leading-none text-primary-foreground', small ? 'size-10 text-sm' : 'size-20 text-2xl')}>{initials(name)}</span></div>}
-      <div className="absolute bottom-2 left-2 rounded-md bg-black/65 px-2 py-0.5 text-xs font-medium text-white">{name}{role === 'teacher' && ' · Teacher'}</div>
+      {!hasVideo && <div className="absolute inset-0 flex items-center justify-center"><UserAvatar name={name} src={avatar} className={small ? 'size-10' : 'size-20'} fallbackClassName={cn('bg-primary text-primary-foreground', small ? 'text-sm' : 'text-2xl')} /></div>}
+      <div className="absolute bottom-2 left-2 rounded-md bg-black/65 px-2 py-0.5 text-xs font-medium text-white">{label || name}{role === 'teacher' && ' · Teacher'}</div>
     </div>
   )
 }
 
 /* ---------------- live class ---------------- */
 function LiveClass({ session, onStatus }) {
+  const { user } = useAuth()
   const role = session.role
   const [joined, setJoined] = useState(false)
   const [joining, setJoining] = useState(false)
@@ -129,8 +131,9 @@ function LiveClass({ session, onStatus }) {
     if (!r.ok) toast.error(r.error); else { setQText(''); toast.success('Question sent privately to the teacher') }
   }
   async function toggleHand() {
-    const r = await socket.emitWithAck(handUp ? 'hand:lower' : 'hand:raise')
-    if (r.ok) { setHandUp(!handUp); if (!handUp) toast('Hand raised. The teacher can see it.') }
+    const r = await socket.emitWithAck(handUp ? 'hand:lower' : 'hand:raise', {})
+    if (!r?.ok) return toast.error(r?.error || 'Could not reach the class. Check your connection.')
+    setHandUp(!handUp); if (!handUp) toast('Hand raised. The teacher can see it.')
   }
   async function hideMessage(id) {
     try { await api.delete('/messages/' + id); setMessages((l) => l.filter((m) => m._id !== id)); toast.success('Message hidden. Any report keeps its copy.') } catch (e) { toast.error(errMsg(e)) }
@@ -159,7 +162,7 @@ function LiveClass({ session, onStatus }) {
 
   const teacher = peers.find((p) => p.role === 'teacher')
   const others = role === 'teacher' ? peers.filter((p) => p.role !== 'teacher') : teacher ? [teacher] : []
-  const people = [{ id: 'me', name: 'You', role: room.current?.self?.role, at: joinedAt }, ...peers.map((p) => ({ ...p, at: seen.current.get(p.id) }))]
+  const people = [{ id: 'me', name: user.name || 'You', label: 'You', avatar: user.avatar, role: room.current?.self?.role, at: joinedAt }, ...peers.map((p) => ({ ...p, at: seen.current.get(p.id) }))]
   const openQs = questions.filter((q) => !q.answered).length
 
   return (
@@ -167,10 +170,10 @@ function LiveClass({ session, onStatus }) {
       <div className="space-y-3">
         <div className={cn('grid gap-3', others.length > 1 && 'sm:grid-cols-2 lg:grid-cols-3')}>
           {others.length === 0 && <div className="flex aspect-video items-center justify-center rounded-xl bg-black/90 text-white/75">{role === 'teacher' ? 'Waiting for students to join…' : 'Waiting for the teacher…'}</div>}
-          {others.map((p) => <VideoTile key={p.id} stream={p.stream} name={p.name} role={p.role} />)}
+          {others.map((p) => <VideoTile key={p.id} stream={p.stream} name={p.name} avatar={p.avatar} role={p.role} />)}
         </div>
         <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3">
-          <div className="w-40"><VideoTile small stream={screen?.stream || local} name="You" muted mirrored={!screen} /></div>
+          <div className="w-40"><VideoTile small stream={screen?.stream || local} name={user.name || 'You'} label="You" avatar={user.avatar} muted mirrored={!screen} /></div>
           <div className="flex flex-wrap gap-2">
             <Button variant={mic ? 'default' : 'outline'} size="icon" aria-label={mic ? 'Turn microphone off' : 'Turn microphone on'} aria-pressed={mic} disabled={!local?.getAudioTracks().length || (!canSpeak && !mic)} onClick={() => { setTrack('audio', !mic); setMic(!mic) }}>{mic ? <Mic /> : <MicOff />}</Button>
             <Button variant={cam ? 'default' : 'outline'} size="icon" aria-label={cam ? 'Turn camera off' : 'Turn camera on'} aria-pressed={cam} disabled={!local?.getVideoTracks().length} onClick={() => { setTrack('video', !cam); setCam(!cam) }}>{cam ? <Video /> : <VideoOff />}</Button>
@@ -258,8 +261,8 @@ function LiveClass({ session, onStatus }) {
               <ul className="space-y-1">
                 {people.map((p) => (
                   <li key={p.id} className="flex items-center gap-3 rounded-md px-1 py-1.5 text-sm">
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold leading-none text-secondary-foreground">{initials(p.name)}</span>
-                    <span className="min-w-0 flex-1"><span className="block truncate font-medium">{p.name}{p.role === 'teacher' && ' (Teacher)'}{p.role === 'observer' && ' (Observer)'}</span><span className="block text-xs text-muted-foreground">Joined {time(p.at)}</span></span>
+                    <UserAvatar name={p.name} src={p.avatar} className="size-8 shrink-0" fallbackClassName="text-xs" />
+                    <span className="min-w-0 flex-1"><span className="block truncate font-medium">{p.label || p.name}{p.role === 'teacher' && ' (Teacher)'}{p.role === 'observer' && ' (Observer)'}</span><span className="block text-xs text-muted-foreground">Joined {time(p.at)}</span></span>
                     {role === 'teacher' && p.role === 'student' && p.uid && <Button variant="ghost" size="sm" onClick={() => socket.emit('hand:revoke', { uid: p.uid })}><MicOff /> Mute</Button>}
                   </li>
                 ))}

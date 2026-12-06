@@ -14,6 +14,7 @@ export const User = model('User', new Schema({
   status: { type: String, enum: ['active', 'pending', 'suspended', 'invited'], default: 'active' },
   department: String,
   campus: String,
+  avatar: String, // profile picture (https image URL)
 }, { timestamps: true }))
 
 // approved email domains, configured separately for students and faculty

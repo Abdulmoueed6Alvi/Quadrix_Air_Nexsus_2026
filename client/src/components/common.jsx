@@ -9,6 +9,7 @@ import { usePrefs } from '@/lib/prefs'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb'
 
 /* ---------- brand ---------- */
@@ -240,4 +241,19 @@ export function downloadCsv(filename, rows) {
 export const initials = (name = '') => {
   const p = String(name).replace(/^(dr|mr|ms|mrs|prof)\.?\s+/i, '').trim().split(/\s+/).filter(Boolean)
   return ((p[0]?.[0] || '') + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase() || '?'
+}
+
+// small square face crop of a Cloudinary image, so profile pictures load fast
+export const avatarThumb = (url, size = 160) => url?.includes('/image/upload/') ? url.replace('/image/upload/', `/image/upload/c_fill,g_face,w_${size},h_${size},q_auto,f_auto/`) : url
+
+// profile picture with initials fallback; pass a user-like object { name, email, avatar }
+export function UserAvatar({ user, name, src, className, fallbackClassName, size }) {
+  const label = name || user?.name || user?.email || ''
+  const img = src ?? user?.avatar
+  return (
+    <Avatar size={size} className={className}>
+      {img && <AvatarImage src={avatarThumb(img)} alt={label} className="object-cover" />}
+      <AvatarFallback className={fallbackClassName}>{initials(label)}</AvatarFallback>
+    </Avatar>
+  )
 }

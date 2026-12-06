@@ -15,8 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { Empty, ErrorBox, initials, Loading, PageHeader } from '@/components/common'
+import { Empty, ErrorBox, Loading, PageHeader, UserAvatar } from '@/components/common'
 
 const sel = 'h-11 w-full rounded-md border bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
@@ -159,6 +158,7 @@ function GroupView({ group, faculty, onChanged }) {
   const manager = isAdmin || teacher || group.managers.some((m) => m._id === user._id)
   const canPost = group.kind === 'class' || manager
   const memberIds = new Set(group.members.map((m) => m._id))
+  const avatarOf = new Map([...group.members, ...group.managers].map((m) => [m._id, m.avatar]))
 
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [messages])
   useEffect(() => {
@@ -213,7 +213,7 @@ function GroupView({ group, faculty, onChanged }) {
               const mine = m.sender === user._id
               return (
                 <div key={m._id} className={`group/msg fade-in flex items-end gap-2 ${mine ? 'flex-row-reverse' : ''}`}>
-                  <Avatar className="size-8"><AvatarFallback className="text-[11px]">{initials(mine ? user.name : m.senderName)}</AvatarFallback></Avatar>
+                  <UserAvatar name={mine ? user.name : m.senderName} src={mine ? user.avatar : avatarOf.get(m.sender)} className="size-8" fallbackClassName="text-[11px]" />
                   <div className={`max-w-[80%] rounded-lg border px-3 py-2.5 shadow-xs ${mine ? 'rounded-br-sm border-primary/20 bg-primary-soft' : 'rounded-bl-sm bg-card'}`}>
                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
                       <span className="font-medium text-foreground">{mine ? 'You' : m.senderName}</span>
@@ -255,7 +255,7 @@ function GroupView({ group, faculty, onChanged }) {
             const isMgr = group.managers.some((x) => x._id === m._id) || (group.kind === 'class' && group.class?.faculty === m._id)
             return (
               <div key={m._id} className="flex items-center justify-between gap-2">
-                <span className="truncate">{m.name || m.email}{isMgr && <span className="text-xs text-primary"> · {group.kind === 'class' ? 'teacher' : 'manager'}</span>}</span>
+                <span className="flex min-w-0 items-center gap-2"><UserAvatar user={m} className="size-8" fallbackClassName="text-[11px]" /><span className="truncate">{m.name || m.email}{isMgr && <span className="text-xs text-primary"> · {group.kind === 'class' ? 'teacher' : 'manager'}</span>}</span></span>
                 {canManageMembers && m._id !== user._id && !(group.kind === 'class' && isMgr) && (
                   <span className="flex">
                     {group.kind === 'faculty' && !isMgr && <Button variant="ghost" size="sm" onClick={() => makeManager(m._id)}>Manager</Button>}

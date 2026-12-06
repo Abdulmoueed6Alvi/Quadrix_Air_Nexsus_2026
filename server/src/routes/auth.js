@@ -10,6 +10,20 @@ r.get('/me', authenticate, (req, res) => {
   res.json({ verified: req.verified, registered: !!req.user, user: req.user, email: req.fb.email })
 })
 
+// update my own profile: display name and profile picture (an image uploaded to Cloudinary, or null to remove)
+const avatarUrl = z.string().url().max(500).refine((u) => {
+  try { const x = new URL(u); return x.protocol === 'https:' && x.hostname === 'res.cloudinary.com' && x.pathname.includes('/image/upload/') } catch { return false }
+}, 'Profile picture must be an uploaded image')
+r.patch('/me', authenticate, async (req, res) => {
+  if (!req.user) throw new HttpError(403, 'Complete your profile first')
+  const body = parse(z.object({ name: z.string().trim().min(2).max(80).optional(), avatar: avatarUrl.nullable().optional() }), req.body)
+  if (body.name !== undefined) req.user.name = body.name
+  if (body.avatar !== undefined) req.user.avatar = body.avatar || undefined
+  await req.user.save()
+  await audit(req.user, 'user.profile', 'User', { name: body.name !== undefined, avatar: body.avatar !== undefined })
+  res.json({ user: req.user })
+})
+
 // First login after email verification: create our user record.
 // Role is decided on the SERVER: admin invitation > bootstrap admin > approved email domain.
 r.post('/register', authenticate, async (req, res) => {

@@ -90,10 +90,10 @@ export function attachSocket(httpServer, allowedOrigins) {
         }
 
         const sockets = await io.in(roomOf(session._id)).fetchSockets()
-        const peers = sockets.filter((s) => s.id !== socket.id).map((s) => ({ id: s.id, uid: s.data.user.uid, name: s.data.user.name, role: s.data.role }))
-        socket.to(roomOf(session._id)).emit('peer-joined', { id: socket.id, uid: user.uid, name: user.name, role })
+        const peers = sockets.filter((s) => s.id !== socket.id).map((s) => ({ id: s.id, uid: s.data.user.uid, name: s.data.user.name, avatar: s.data.user.avatar, role: s.data.role }))
+        socket.to(roomOf(session._id)).emit('peer-joined', { id: socket.id, uid: user.uid, name: user.name, avatar: user.avatar, role })
         const questions = role === 'student' ? [] : await Question.find({ session: session._id }).sort({ createdAt: 1 })
-        ok(ack, { self: { id: socket.id, role, name: user.name }, peers, hands: handList(session._id), questions, status: session.status })
+        ok(ack, { self: { id: socket.id, role, name: user.name, avatar: user.avatar }, peers, hands: handList(session._id), questions, status: session.status })
       } catch (e) { fail(ack, e) }
     })
 

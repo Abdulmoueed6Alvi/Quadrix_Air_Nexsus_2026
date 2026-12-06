@@ -42,6 +42,9 @@ try {
   r = await api('adm','PATCH','/admin/users/'+facUser._id,{status:'active'}); check('admin approves faculty', r.s===200 && r.j.status==='active')
   for (const k of ['s1','s2','s3']) { r = await api(k,'POST','/auth/register',{name:'Student '+k}); if (!(r.s===201 && r.j.user.role==='student' && r.j.user.status==='active')) check('student register '+k,false,JSON.stringify(r.j)) }
   check('students register via approved domain', true)
+  r = await api('s1','PATCH','/auth/me',{avatar:'https://evil.example/x.png'}); check('profile picture must be an uploaded image', r.s===400, JSON.stringify(r.j))
+  r = await api('s1','PATCH','/auth/me',{avatar:'https://res.cloudinary.com/demo/image/upload/v1/a.jpg', name:'Student S1'}); check('user sets own profile picture and name', r.s===200 && r.j.user.avatar.includes('res.cloudinary.com') && r.j.user.name==='Student S1', JSON.stringify(r.j))
+  r = await api('s1','PATCH','/auth/me',{avatar:null}); check('user removes profile picture', r.s===200 && !r.j.user.avatar, JSON.stringify(r.j))
   const stu = Object.fromEntries((await api('adm','GET','/admin/users?role=student')).j.map(u=>[u.email,u]))
 
   r = await api('s1','POST','/classes',{title:'X'}); check('student cannot create class', r.s===403)

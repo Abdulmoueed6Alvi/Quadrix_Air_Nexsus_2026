@@ -15,7 +15,7 @@ r.use(authenticate, needUser)
 /* ---------- access helpers ---------- */
 // returns the class and how the current user relates to it; throws 403/404 otherwise
 export async function classAccess(user, classId) {
-  const cls = await Class.findById(classId).populate('faculty', 'name email')
+  const cls = await Class.findById(classId).populate('faculty', 'name email avatar')
   if (!cls) throw new HttpError(404, 'Class not found')
   const isOwner = String(cls.faculty._id) === String(user._id)
   const isAdmin = user.role === 'admin'
@@ -43,11 +43,11 @@ const io = (req) => req.app.get('io')
 r.get('/classes', async (req, res) => {
   const u = req.user
   let classes
-  if (u.role === 'admin') classes = await Class.find().populate('faculty', 'name email').sort({ createdAt: -1 })
-  else if (u.role === 'faculty') classes = await Class.find({ faculty: u._id }).populate('faculty', 'name email').sort({ createdAt: -1 })
+  if (u.role === 'admin') classes = await Class.find().populate('faculty', 'name email avatar').sort({ createdAt: -1 })
+  else if (u.role === 'faculty') classes = await Class.find({ faculty: u._id }).populate('faculty', 'name email avatar').sort({ createdAt: -1 })
   else {
     const en = await Enrollment.find({ student: u._id, status: 'enrolled' })
-    classes = await Class.find({ _id: { $in: en.map((e) => e.class) } }).populate('faculty', 'name email').select('-code').sort({ createdAt: -1 })
+    classes = await Class.find({ _id: { $in: en.map((e) => e.class) } }).populate('faculty', 'name email avatar').select('-code').sort({ createdAt: -1 })
   }
   res.json(classes)
 })
@@ -86,7 +86,7 @@ r.get('/classes/:id', async (req, res) => {
 r.get('/classes/:id/roster', async (req, res) => {
   const a = await classAccess(req.user, req.params.id)
   if (!staff(a)) throw new HttpError(403, 'Forbidden')
-  const all = await Enrollment.find({ class: a.cls._id }).populate('student', 'name email department').populate('removedBy', 'name').sort({ createdAt: 1 })
+  const all = await Enrollment.find({ class: a.cls._id }).populate('student', 'name email department avatar').populate('removedBy', 'name').sort({ createdAt: 1 })
   res.json(all)
 })
 
@@ -238,7 +238,7 @@ r.get('/sessions/:id/attendance', async (req, res) => {
   const a = await sessionAccess(req.user, req.params.id)
   if (!staff(a)) throw new HttpError(403, 'Forbidden')
   const [enrolled, records] = await Promise.all([
-    Enrollment.find({ class: a.cls._id, status: 'enrolled' }).populate('student', 'name email'),
+    Enrollment.find({ class: a.cls._id, status: 'enrolled' }).populate('student', 'name email avatar'),
     Attendance.find({ session: a.session._id }),
   ])
   const byStudent = new Map(records.map((x) => [String(x.student), x]))
@@ -268,7 +268,7 @@ async function summaryFor(classId, threshold = 75) {
   const windows = await AttendanceWindow.distinct('session', { class: classId })
   const conducted = windows.length
   const [enrolled, records] = await Promise.all([
-    Enrollment.find({ class: classId, status: 'enrolled' }).populate('student', 'name email'),
+    Enrollment.find({ class: classId, status: 'enrolled' }).populate('student', 'name email avatar'),
     Attendance.find({ class: classId, session: { $in: windows } }),
   ])
   const students = enrolled.map((e) => {
@@ -298,7 +298,7 @@ r.get('/classes/:id/my-attendance', role('student'), async (req, res) => {
 r.get('/sessions/:id/participation', async (req, res) => {
   const a = await sessionAccess(req.user, req.params.id)
   if (!staff(a)) throw new HttpError(403, 'Forbidden')
-  const rows = await Participation.find({ session: a.session._id }).populate('student', 'name email').sort({ joinedAt: 1 })
+  const rows = await Participation.find({ session: a.session._id }).populate('student', 'name email avatar').sort({ joinedAt: 1 })
   const now = Date.now()
   const map = new Map()
   for (const p of rows) {

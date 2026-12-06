@@ -14,7 +14,7 @@ r.use(authenticate, needUser)
 
 const has = (list, id) => list.some((x) => String(x._id || x) === String(id))
 const io = (req) => req.app.get('io')
-const populate = (q) => q.populate('members managers', 'name email role').populate('class', 'title course section faculty')
+const populate = (q) => q.populate('members managers', 'name email role avatar').populate('class', 'title course section faculty')
 
 // access for one group: { g, manager }; throws if the user may not read it
 export async function groupFor(user, id) {

@@ -2,12 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   BookOpen, ClipboardList, FileBarChart, Flag, Globe, LayoutDashboard, Languages, LogOut, Menu, MessagesSquare,
-  GraduationCap, Moon, Presentation, ScrollText, Search, Settings, ShieldCheck, Sun, Users, X,
+  GraduationCap, Moon, Presentation, ScrollText, Search, Settings, ShieldCheck, Sun, UserRound, Users, X,
 } from 'lucide-react'
 import { cn } from 'cn'
 import { useAuth } from '@/lib/auth'
 import { usePrefs } from '@/lib/prefs'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
@@ -16,8 +15,9 @@ import NotificationBell from '@/components/Notifications'
 import CommandPalette from '@/components/CommandPalette'
 import A11yPanel from '@/components/A11yPanel'
 import UniversitySettings from '@/components/UniversitySettings'
+import ProfileDialog from '@/components/ProfileDialog'
 import Assistant from '@/components/Assistant'
-import { initials, Logo } from '@/components/common'
+import { Logo, UserAvatar } from '@/components/common'
 
 export const NAV = {
   admin: [
@@ -91,7 +91,7 @@ function ProfileBlock({ expanded }) {
   const { t } = usePrefs()
   return (
     <div className="flex items-center gap-3 rounded-lg px-1.5 py-2">
-      <Avatar size="lg" className="size-10"><AvatarFallback>{initials(user.name || user.email)}</AvatarFallback></Avatar>
+      <UserAvatar user={user} size="lg" className="size-10" />
       <div className={cn('min-w-0 transition-opacity duration-200', expanded ? 'opacity-100' : 'opacity-0')}>
         <p className="profile-name truncate text-sm font-semibold">{user.name}</p>
         <p className="profile-meta truncate text-xs text-muted-foreground">{t('role.' + user.role)} · {user.email}</p>
@@ -151,6 +151,7 @@ function Header({ onSearch, mobileNav }) {
   const { theme, setTheme, lang, setLang, t, tx } = usePrefs()
   const loc = useLocation()
   const [settings, setSettings] = useState(false)
+  const [profile, setProfile] = useState(false)
   const key = TITLES.find(([re]) => re.test(loc.pathname))?.[1] || 'nav.dashboard'
   return (
     <header className="glass sticky top-0 z-30 flex h-16 items-center gap-2 border-b px-3 md:px-6">
@@ -179,7 +180,7 @@ function Header({ onSearch, mobileNav }) {
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon" aria-label={t('header.account')} className="rounded-full">
-              <Avatar size="lg" className="size-10"><AvatarFallback>{initials(user.name || user.email)}</AvatarFallback></Avatar>
+              <UserAvatar user={user} size="lg" className="size-10" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-64">
@@ -188,6 +189,7 @@ function Header({ onSearch, mobileNav }) {
               <p className="truncate text-xs text-muted-foreground">{user.email}</p>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => setProfile(true)}><UserRound /> My profile</DropdownMenuItem>
             <DropdownMenuItem className="sm:hidden" onSelect={() => setLang(lang === 'en' ? 'ur' : 'en')}><Languages /> {t('header.lang')}</DropdownMenuItem>
             {user.role === 'admin' && <DropdownMenuItem onSelect={() => setSettings(true)}><Settings /> {t('header.settings')}</DropdownMenuItem>}
             <DropdownMenuItem variant="destructive" onSelect={logout}><LogOut /> {t('header.signOut')}</DropdownMenuItem>
@@ -195,6 +197,7 @@ function Header({ onSearch, mobileNav }) {
         </DropdownMenu>
       </div>
       {user.role === 'admin' && <UniversitySettings open={settings} onOpenChange={setSettings} />}
+      <ProfileDialog open={profile} onOpenChange={setProfile} />
     </header>
   )
 }
