@@ -19,7 +19,8 @@ function Shell({ icon: Icon, title, text, children }) {
   const { university } = usePrefs()
   const portal = PORTALS[localStorage.getItem('uvc-portal')] || PORTALS.student
   return (
-    <div className="aurora flex min-h-screen flex-col items-center justify-center gap-5 p-6">
+    <div className="relative isolate flex min-h-screen flex-col items-center justify-center gap-5 overflow-hidden p-6">
+      <div className="aurora -z-10" aria-hidden="true" />
       <div className="flex items-center gap-3">
         <Logo className="size-11" />
         <div className="leading-tight"><p className="font-display font-bold">Unified Virtual Campus</p><p className="text-xs text-muted-foreground">{university.name} · {portal.title}</p></div>
