@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Bot, Send, X } from 'lucide-react'
 import { cn } from 'cn'
 import { useAuth } from '@/lib/auth'
@@ -28,6 +28,7 @@ export default function Assistant() {
   const [text, setText] = useState('')
   const [log, setLog] = useState([{ from: 'bot', text: `Hi ${user.name?.split(' ')[0] || ''}, I can answer common questions about the campus. Pick one below or type your own.` }])
   const end = useRef(null)
+  const { pathname } = useLocation()
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [log, open])
 
   function ask(q) {
@@ -39,6 +40,7 @@ export default function Assistant() {
     setText('')
   }
 
+  if (pathname.startsWith('/session/')) return null // keep the live room clear
   return (
     <div className="no-print fixed bottom-20 right-4 z-40 lg:bottom-6 lg:right-6">
       {open && (

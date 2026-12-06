@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { QRCodeSVG } from 'qrcode.react'
 import {
   ArrowLeft, Check, CircleCheck, CircleX, Clock, Download, EyeOff, FileSpreadsheet, Flag, Hand, Loader2, MessageCircleQuestion,
-  MessageSquare, Mic, MicOff, MonitorUp, PhoneOff, Play, QrCode, RefreshCw, Search, Send, Square, Users, Video, VideoOff, X,
+  Maximize, Maximize2, MessageSquare, Mic, MicOff, Minimize2, MonitorUp, PhoneOff, Pin, PinOff, Play, QrCode, RefreshCw, Search, Send, Square, Users, Video, VideoOff, X,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
@@ -27,14 +27,35 @@ import ReportDialog from '@/components/ReportDialog'
 
 const time = (d) => (d ? new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-')
 
-function VideoTile({ stream, name, label, avatar, role, muted, mirrored, small, hand }) {
+function VideoTile({ stream, name, label, avatar, role, muted, mirrored, small, hand, main, pinned, onPin, screenShare }) {
   const ref = useRef(null)
+  const box = useRef(null)
+  const [dark, setDark] = useState(false)
+  const [fs, setFs] = useState(false)
   useEffect(() => { if (ref.current && ref.current.srcObject !== stream) ref.current.srcObject = stream || null }, [stream])
-  const hasVideo = stream?.getVideoTracks().some((t) => t.enabled && t.readyState === 'live')
+  // a camera turned off on the other side still sends black frames: sample a tiny frame every second
+  useEffect(() => {
+    const c = document.createElement('canvas'); c.width = 8; c.height = 8
+    const g = c.getContext('2d', { willReadFrequently: true })
+    const i = setInterval(() => {
+      const v = ref.current
+      if (!v || !v.videoWidth) return setDark(true)
+      try { g.drawImage(v, 0, 0, 8, 8); const d = g.getImageData(0, 0, 8, 8).data; let sum = 0; for (let k = 0; k < d.length; k += 4) sum += d[k] + d[k + 1] + d[k + 2]; setDark(sum / 192 < 6) } catch { setDark(false) }
+    }, 1000)
+    return () => clearInterval(i)
+  }, [])
+  useEffect(() => { const on = () => setFs(document.fullscreenElement === box.current); document.addEventListener('fullscreenchange', on); return () => document.removeEventListener('fullscreenchange', on) }, [])
+  const full = () => (document.fullscreenElement ? document.exitFullscreen() : box.current?.requestFullscreen?.().catch(() => toast.error('Full screen is not available in this browser')))
+  const hasVideo = stream?.getVideoTracks().some((t) => t.enabled && t.readyState === 'live') && !dark
+  const big = main || fs
   return (
-    <div className={cn('relative aspect-video overflow-hidden rounded-xl bg-[#12293F] ring-1 ring-white/10', hand && 'ring-2 ring-highlight')}>
-      <video ref={ref} autoPlay playsInline muted={muted} className={cn('h-full w-full object-cover', mirrored && '-scale-x-100', !hasVideo && 'opacity-0')} />
-      {!hasVideo && <div className="absolute inset-0 flex items-center justify-center"><UserAvatar name={name} src={avatar} className={small ? 'size-10' : 'size-20'} fallbackClassName={cn('bg-primary text-primary-foreground', small ? 'text-sm' : 'text-2xl')} /></div>}
+    <div ref={box} className={cn('group relative overflow-hidden rounded-xl bg-[#12293F] ring-1 ring-white/10', main ? 'h-full w-full' : 'aspect-video', fs && 'rounded-none', hand && 'ring-2 ring-highlight')}>
+      <video ref={ref} autoPlay playsInline muted={muted} onDoubleClick={full} className={cn('h-full w-full', big || screenShare ? 'object-contain' : 'object-cover', mirrored && '-scale-x-100', !hasVideo && 'opacity-0')} />
+      <div className="absolute top-2 right-2 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+        {onPin && !fs && <button type="button" onClick={onPin} aria-label={pinned ? `Unpin ${label || name}` : `Pin ${label || name} to the main view`} title={pinned ? 'Unpin' : 'Pin to main view'} className="flex size-8 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80">{pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}</button>}
+        <button type="button" onClick={full} aria-label={fs ? 'Exit full screen' : `Show ${label || name} full screen`} title={fs ? 'Exit full screen' : 'Full screen'} className="flex size-8 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80">{fs ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}</button>
+      </div>
+      {!hasVideo && <div className="pointer-events-none absolute inset-0 flex items-center justify-center"><UserAvatar name={name} src={avatar} className={small ? 'size-10' : 'size-20'} fallbackClassName={cn('bg-primary text-primary-foreground', small ? 'text-sm' : 'text-2xl')} /></div>}
       <div className="absolute bottom-2 left-2 rounded-md bg-black/65 px-2 py-0.5 text-xs font-medium text-white">{label || name}{role === 'teacher' && ' · Teacher'}</div>
       {hand && <div className="absolute top-2 left-2 flex items-center gap-1 rounded-full bg-highlight px-2 py-0.5 text-xs font-semibold text-[#0B1A2B]"><Hand className="size-3.5" /> Hand raised</div>}
     </div>
@@ -61,6 +82,11 @@ function LiveClass({ session, onStatus }) {
   const [screen, setScreen] = useState(null)
   const [joinedAt, setJoinedAt] = useState(null)
   const [panel, setPanel] = useState(null) // 'chat' | 'people' | 'questions'
+  const [pin, setPin] = useState(null) // tile id, 'none' = grid, null = automatic
+  const roomRef = useRef(null)
+  const [roomFs, setRoomFs] = useState(false)
+  useEffect(() => { const on = () => setRoomFs(document.fullscreenElement === roomRef.current); document.addEventListener('fullscreenchange', on); return () => document.removeEventListener('fullscreenchange', on) }, [])
+  const toggleRoomFs = () => (document.fullscreenElement ? document.exitFullscreen() : roomRef.current?.requestFullscreen?.().catch(() => toast.error('Full screen is not available in this browser')))
   const [unread, setUnread] = useState(0)
   const [clock, setClock] = useState(() => time(new Date()))
   const panelRef = useRef(null)
@@ -94,6 +120,8 @@ function LiveClass({ session, onStatus }) {
       setMessages(hist.data.filter((m) => !m.deleted).map((m) => ({ _id: m._id, senderId: m.sender, name: m.senderName, text: m.text, at: m.createdAt })))
       setJoinedAt(new Date())
       setJoined(true)
+      if (role === 'teacher') onStatus('live')
+      setTimeout(() => roomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 200)
       toast.success(role === 'teacher' ? 'You are live. Students can join now.' : 'You joined the class')
     } catch (e) {
       toast.error(errMsg(e))
@@ -180,16 +208,34 @@ function LiveClass({ session, onStatus }) {
   const n = tiles.length
   const cols = n <= 1 ? 'grid-cols-1' : n <= 4 ? 'grid-cols-1 sm:grid-cols-2' : n <= 9 ? 'grid-cols-2 lg:grid-cols-3' : 'grid-cols-2 md:grid-cols-3 xl:grid-cols-4'
   const toggle = (p) => { setPanel(panel === p ? null : p); if (p === 'chat') setUnread(0) }
+  // spotlight: a shared screen, or the teacher for students; teachers see a grid until they pin someone
+  const autoPin = screen ? 'screen' : role !== 'teacher' && teacher ? teacher.id : null
+  const pinnedId = pin === 'none' ? null : pin && tiles.some((t) => t.id === pin) ? pin : autoPin
+  const main = tiles.find((t) => t.id === pinnedId)
+  const rest = tiles.filter((t) => t !== main)
+  const pinTo = (id) => setPin(pinnedId === id ? 'none' : id)
+  const tile = (p, extra = {}) => <VideoTile key={p.id} stream={p.stream} name={p.name} label={p.label} avatar={p.avatar} role={p.role} hand={p.hand} muted={p.self || p.screen} mirrored={p.self && !screen} screenShare={p.screen} pinned={p.id === pinnedId} onPin={() => pinTo(p.id)} {...extra} />
 
   return (
-    <div className="flex h-[calc(100dvh-170px)] min-h-[540px] flex-col overflow-hidden rounded-xl bg-[#0B1A2B] text-white ring-1 ring-black/10">
+    <div ref={roomRef} className={cn('flex h-[calc(100dvh-140px)] min-h-[420px] flex-col overflow-hidden rounded-xl bg-[#0B1A2B] text-white ring-1 ring-black/10', roomFs && 'h-screen rounded-none')}>
       <div className="relative flex min-h-0 flex-1">
         {/* video stage */}
-        <div className="scrollbar-slim relative min-w-0 flex-1 overflow-y-auto p-3">
+        <div className="relative flex min-w-0 flex-1 flex-col p-3">
           {n === 1 && <p className="mb-3 rounded-lg bg-white/5 px-3 py-2 text-center text-sm text-white/75">{role === 'teacher' ? 'Waiting for students to join…' : 'Waiting for the teacher…'}</p>}
-          <div className={cn('mx-auto grid h-full content-center gap-3', cols, n <= 2 && 'max-w-5xl')}>
-            {tiles.map((p) => <VideoTile key={p.id} stream={p.stream} name={p.name} label={p.label} avatar={p.avatar} role={p.role} hand={p.hand} muted={p.self || p.screen} mirrored={p.self && !screen} />)}
-          </div>
+          {main ? (
+            <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
+              <div className="min-h-0 min-w-0 flex-1">{tile(main, { main: true })}</div>
+              {rest.length > 0 && (
+                <div className="scrollbar-slim flex h-28 shrink-0 gap-3 overflow-x-auto lg:h-auto lg:w-56 lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto" aria-label="Other participants">
+                  {rest.map((p) => <div key={p.id} className="w-44 shrink-0 lg:w-full">{tile(p, { small: true })}</div>)}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="scrollbar-slim min-h-0 flex-1 overflow-y-auto">
+              <div className={cn('mx-auto grid min-h-full content-center gap-3', cols, n <= 2 && 'max-w-5xl')}>{tiles.map((p) => tile(p))}</div>
+            </div>
+          )}
           {/* raised-hand list, always visible to the teacher */}
           {role === 'teacher' && hands.length > 0 && (
             <div className="absolute top-3 left-3 z-10 w-64 rounded-xl bg-card p-3 text-foreground shadow-xl" role="region" aria-label="Raised hands">
@@ -316,6 +362,7 @@ function LiveClass({ session, onStatus }) {
           <Ctl label="Chat with everyone" active={panel === 'chat'} onClick={() => toggle('chat')} badge={unread || null}><MessageSquare /></Ctl>
           <Ctl label="People" active={panel === 'people'} onClick={() => toggle('people')} badge={people.length}><Users /></Ctl>
           <Ctl label={role === 'student' ? 'Ask the teacher privately' : 'Questions'} active={panel === 'questions'} onClick={() => toggle('questions')} badge={role !== 'student' && openQs ? openQs : null} className="hidden sm:flex"><MessageCircleQuestion /></Ctl>
+          <Ctl label={roomFs ? 'Exit full screen' : 'Full screen'} active={roomFs} pressed={roomFs} onClick={toggleRoomFs} className="hidden sm:flex">{roomFs ? <Minimize2 /> : <Maximize />}</Ctl>
           <button type="button" onClick={leave} aria-label="Leave the class" title="Leave the class"
             className="ml-1 flex h-12 items-center gap-2 rounded-full bg-[#B42318] px-5 font-semibold text-white transition-colors hover:bg-[#9A1D14] focus-visible:ring-3 focus-visible:ring-white/60 focus-visible:outline-none">
             <PhoneOff className="size-5" /><span className="hidden sm:inline">Leave</span>
