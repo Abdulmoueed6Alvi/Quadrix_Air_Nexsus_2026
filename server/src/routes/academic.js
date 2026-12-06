@@ -222,8 +222,12 @@ r.post('/attendance/mark', role('student'), async (req, res) => {
   try {
     await Attendance.create({ session: w.session, class: w.class, student: req.user._id, status, method: 'qr' })
   } catch (e) {
-    if (e.code === 11000) throw new HttpError(409, 'Your attendance is already recorded for this session')
-    throw e
+    if (e.code !== 11000) throw e
+    // a record exists: a scan may upgrade an "absent" (student arrived after being marked absent), never change present/late
+    const upgraded = await Attendance.findOneAndUpdate(
+      { session: w.session, student: req.user._id, status: 'absent' },
+      { $set: { status, method: 'qr', at: new Date() }, $unset: { markedBy: 1 } }, { new: true })
+    if (!upgraded) throw new HttpError(409, 'Your attendance is already recorded for this session')
   }
   const cls = await Class.findById(w.class)
   res.status(201).json({ ok: true, className: cls?.title, status, sessionTitle: session?.title, at: new Date() })
