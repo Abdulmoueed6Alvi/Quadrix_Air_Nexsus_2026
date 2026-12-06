@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
+import { toast } from 'sonner'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from '@/lib/auth'
 import { Spinner, ErrorBox } from '@/components/common'
@@ -17,6 +18,18 @@ const AdminUsers = lazy(() => import('@/pages/admin/Users'))
 const AdminDomains = lazy(() => import('@/pages/admin/Domains'))
 const AdminReports = lazy(() => import('@/pages/admin/Reports'))
 const AdminAudit = lazy(() => import('@/pages/admin/Audit'))
+const ReportsHub = lazy(() => import('@/pages/ReportsHub'))
+
+const PORTAL_NAME = { admin: 'Admin', faculty: 'Teacher', student: 'Student' }
+// the role comes from the server; if the person picked another portal on the login screen, tell them where they are
+function usePortalNotice(user) {
+  useEffect(() => {
+    const chosen = sessionStorage.getItem('uvc-portal-choice')
+    if (!user || !chosen) return
+    sessionStorage.removeItem('uvc-portal-choice')
+    if (chosen !== user.role) toast.info(`Opened your ${PORTAL_NAME[user.role]} portal`, { description: `Your account is registered as ${PORTAL_NAME[user.role].toLowerCase()}, so the ${PORTAL_NAME[chosen].toLowerCase()} portal is not available.` })
+  }, [user])
+}
 
 function Only({ roles, children }) {
   const { user } = useAuth()
@@ -26,6 +39,7 @@ function Only({ roles, children }) {
 export default function App() {
   const { loading, fbUser, me, user, error, refresh } = useAuth()
   const loc = useLocation()
+  usePortalNotice(user?.status === 'active' ? user : null)
 
   if (loading) return <Spinner label="Loading Unified Virtual Campus" />
   if (!fbUser) {
@@ -42,7 +56,7 @@ export default function App() {
   if (after) { sessionStorage.removeItem('after-login'); return <Navigate to={after} replace /> }
 
   return (
-    <Suspense fallback={<Spinner />}>
+    <Suspense fallback={<div className="p-8"><Spinner /></div>}>
       <Routes>
         <Route element={<Layout />}>
           <Route index element={<Dashboard />} />
@@ -52,6 +66,7 @@ export default function App() {
           <Route path="attend" element={<Only roles={['student']}><Attend /></Only>} />
           <Route path="attend/:token" element={<Only roles={['student']}><Attend /></Only>} />
           <Route path="groups" element={<Groups />} />
+          <Route path="reports" element={<Only roles={['admin', 'faculty']}><ReportsHub /></Only>} />
           <Route path="my-reports" element={<Only roles={['faculty']}><MyReports /></Only>} />
           <Route path="admin/users" element={<Only roles={['admin']}><AdminUsers /></Only>} />
           <Route path="admin/domains" element={<Only roles={['admin']}><AdminDomains /></Only>} />

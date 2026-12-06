@@ -1,46 +1,132 @@
+// PDF reports and receipts (jsPDF). Clean "receipt" layout: generic UVC mark (or nothing for a custom logo),
+// university name, reference number, details, summary, table and page numbers.
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 
-export function attendancePdf(cls, summary) {
-  const doc = new jsPDF()
-  doc.setFontSize(16)
-  doc.text('Attendance report', 14, 18)
-  doc.setFontSize(10)
-  doc.text(`${cls.title}${cls.course ? ' (' + cls.course + ')' : ''}${cls.section ? ' - Section ' + cls.section : ''}`, 14, 26)
-  doc.text(`Faculty: ${cls.faculty?.name || ''}   Sessions with attendance: ${summary.sessions}   Threshold: ${summary.threshold}%`, 14, 32)
-  doc.text(`Generated: ${new Date().toLocaleString()}`, 14, 38)
-  autoTable(doc, {
-    startY: 44,
-    head: [['Student', 'Email', 'Present', 'Absent', '%', 'Below threshold']],
-    body: summary.students.map((s) => [s.student.name || '', s.student.email, s.present, s.absent, s.percentage + '%', s.below ? 'YES' : '']),
-    styles: { fontSize: 9 },
-    headStyles: { fillColor: [30, 41, 59] },
+const TEAL = [14, 74, 69], INK = [18, 33, 31], GREY = [91, 107, 103], SOFT = [230, 240, 238]
+const university = () => { try { return JSON.parse(localStorage.getItem('uvc-university'))?.name || 'Your University' } catch { return 'Your University' } }
+
+export function reportRef(prefix = 'RPT') {
+  const d = new Date()
+  const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`
+  return `${prefix}-${ymd}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
+}
+
+function mark(doc, x, y, s = 28) {
+  doc.setFillColor(...TEAL); doc.roundedRect(x, y, s, s, 6, 6, 'F')
+  doc.setTextColor(230, 240, 238); doc.setFont('helvetica', 'bold'); doc.setFontSize(s * 0.36)
+  doc.text('UVC', x + s / 2, y + s / 2 + s * 0.12, { align: 'center' })
+}
+
+// returns { doc, ref, filename, save(), blob() }
+export function buildReport({ title, subtitle, meta = [], summary = [], columns, rows, note, prefix = 'RPT', filename, landscape = false }) {
+  const doc = new jsPDF({ unit: 'pt', format: 'a4', orientation: landscape ? 'landscape' : 'portrait' })
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 40
+  const ref = reportRef(prefix)
+  doc.setFillColor(...TEAL); doc.rect(0, 0, W, 6, 'F')
+  mark(doc, M, 26)
+  doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text('Unified Virtual Campus', M + 38, 38)
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...GREY); doc.text(university(), M + 38, 51)
+  // reference box
+  doc.setDrawColor(...TEAL); doc.setLineDashPattern([3, 2], 0); doc.roundedRect(W - M - 170, 22, 170, 36, 6, 6, 'S'); doc.setLineDashPattern([], 0)
+  doc.setFontSize(8); doc.text('REFERENCE', W - M - 160, 35); doc.setFont('courier', 'bold'); doc.setFontSize(11); doc.setTextColor(...TEAL); doc.text(ref, W - M - 160, 50)
+  // title
+  doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(20); doc.text(title, M, 92)
+  let y = 108
+  if (subtitle) { doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(...GREY); doc.text(doc.splitTextToSize(subtitle, W - 2 * M), M, y); y += 16 }
+  // meta grid
+  const all = [...meta, ['Generated', new Date().toLocaleString()]]
+  const colW = (W - 2 * M) / 3
+  all.forEach(([k, v], i) => {
+    const cx = M + (i % 3) * colW, cy = y + 14 + Math.floor(i / 3) * 30
+    doc.setFontSize(8); doc.setTextColor(...GREY); doc.setFont('helvetica', 'normal'); doc.text(String(k).toUpperCase(), cx, cy)
+    doc.setFontSize(10.5); doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.text(doc.splitTextToSize(String(v ?? '-'), colW - 10)[0], cx, cy + 13)
   })
-  doc.setFontSize(8)
-  doc.text('QR-based attendance recording. It is not identity or presence verification.', 14, doc.internal.pageSize.height - 10)
-  doc.save(`attendance-${(cls.course || cls.title).replace(/\s+/g, '-')}.pdf`)
+  y += 14 + Math.ceil(all.length / 3) * 30
+  // summary tiles
+  if (summary.length) {
+    const tw = (W - 2 * M - (summary.length - 1) * 8) / summary.length
+    summary.forEach(([k, v], i) => {
+      const x = M + i * (tw + 8)
+      doc.setFillColor(...SOFT); doc.roundedRect(x, y, tw, 46, 6, 6, 'F')
+      doc.setFontSize(8); doc.setTextColor(...GREY); doc.setFont('helvetica', 'normal'); doc.text(String(k).toUpperCase(), x + 10, y + 16)
+      doc.setFontSize(16); doc.setTextColor(...TEAL); doc.setFont('helvetica', 'bold'); doc.text(String(v), x + 10, y + 36)
+    })
+    y += 60
+  }
+  autoTable(doc, {
+    startY: y, head: [columns], body: rows, margin: { left: M, right: M, bottom: 50 },
+    styles: { fontSize: 9, cellPadding: 5, textColor: INK, lineColor: [226, 231, 228], lineWidth: 0.5 },
+    headStyles: { fillColor: TEAL, textColor: 255, fontStyle: 'bold' },
+    alternateRowStyles: { fillColor: [246, 247, 245] },
+    didParseCell: (d) => {
+      if (d.section !== 'body') return
+      const v = String(d.cell.raw).toLowerCase()
+      if (v === 'present') d.cell.styles.textColor = [27, 122, 77]
+      if (v === 'late') d.cell.styles.textColor = [138, 90, 18]
+      if (v === 'absent' || v === 'yes') d.cell.styles.textColor = [180, 35, 24]
+    },
+  })
+  const pages = doc.getNumberOfPages()
+  for (let i = 1; i <= pages; i++) {
+    doc.setPage(i); doc.setFontSize(8); doc.setTextColor(...GREY); doc.setFont('helvetica', 'normal')
+    doc.text(note || 'Generated by Unified Virtual Campus.', M, H - 24)
+    doc.text(`${ref} · Page ${i} of ${pages}`, W - M, H - 24, { align: 'right' })
+  }
+  const name = (filename || title).replace(/[^\w-]+/g, '-').replace(/-+/g, '-').toLowerCase() + '.pdf'
+  return { doc, ref, filename: name, save: () => doc.save(name), data: () => doc.output('arraybuffer') }
+}
+
+// small printed receipt (attendance confirmation)
+export function attendanceReceipt({ ref, name, email, className, sessionTitle, status, at }) {
+  const doc = new jsPDF({ unit: 'pt', format: [300, 440] })
+  const W = 300
+  doc.setFillColor(...TEAL); doc.rect(0, 0, W, 6, 'F')
+  mark(doc, W / 2 - 16, 22, 32)
+  doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.text('Attendance receipt', W / 2, 78, { align: 'center' })
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...GREY); doc.text(university(), W / 2, 92, { align: 'center' })
+  doc.setDrawColor(...GREY); doc.setLineDashPattern([2, 2], 0); doc.line(20, 104, W - 20, 104)
+  const rows = [['Reference', ref], ['Name', name], ['Email', email], ['Class', className], ['Session', sessionTitle], ['Status', status], ['Recorded', new Date(at).toLocaleString()]]
+  let y = 124
+  for (const [k, v] of rows) {
+    doc.setFontSize(8); doc.setTextColor(...GREY); doc.text(k.toUpperCase(), 20, y)
+    doc.setFontSize(10); doc.setTextColor(...(k === 'Status' ? (status === 'Late' ? [138, 90, 18] : [27, 122, 77]) : INK)); doc.setFont(k === 'Reference' ? 'courier' : 'helvetica', 'bold')
+    doc.text(doc.splitTextToSize(String(v || '-'), W - 40)[0], 20, y + 13); doc.setFont('helvetica', 'normal')
+    y += 34
+  }
+  doc.line(20, y, W - 20, y)
+  doc.setFontSize(8); doc.setTextColor(...GREY)
+  doc.text(doc.splitTextToSize('0-10 minutes after start = Present, later = Late. QR attendance records a scan; it is not identity verification.', W - 40), 20, y + 16)
+  doc.save(`attendance-receipt-${ref}.pdf`)
+}
+
+/* ---------- existing exports, now using the shared layout ---------- */
+export function attendancePdf(cls, summary) {
+  const avg = summary.students.length ? Math.round(summary.students.reduce((t, s) => t + s.percentage, 0) / summary.students.length) : 0
+  return buildReport({
+    title: 'Class attendance summary', prefix: 'ATT', filename: `attendance-${cls.course || cls.title}`,
+    subtitle: `${cls.title}${cls.course ? ' (' + cls.course + ')' : ''}${cls.section ? ', section ' + cls.section : ''}`,
+    meta: [['Teacher', cls.faculty?.name], ['Sessions with attendance', summary.sessions], ['Low threshold', summary.threshold + '%']],
+    summary: [['Students', summary.students.length], ['Average', avg + '%'], ['Below threshold', summary.students.filter((s) => s.below).length]],
+    columns: ['Student', 'Email', 'On time', 'Late', 'Absent', 'Attendance', 'Below'],
+    rows: summary.students.map((s) => [s.student.name || '', s.student.email, s.onTime ?? s.present, s.late ?? 0, s.absent, s.percentage + '%', s.below ? 'YES' : '']),
+    note: 'QR-based attendance. 0-10 min = present, later = late. Not identity verification.',
+  })
 }
 
 export function participationPdf(session, rows, fmtDuration) {
-  const doc = new jsPDF()
-  doc.setFontSize(16)
-  doc.text('Session participation history', 14, 18)
-  doc.setFontSize(10)
-  doc.text(`${session.className} - ${session.title}`, 14, 26)
-  autoTable(doc, {
-    startY: 32,
-    head: [['Student', 'First join', 'Joins', 'Connected time', 'Intervals']],
-    body: rows.map((r) => [
+  return buildReport({
+    title: 'Session join and leave log', prefix: 'LOG', filename: `log-${session.title}`,
+    subtitle: `${session.className} · ${session.title}`,
+    meta: [['Started', session.startedAt ? new Date(session.startedAt).toLocaleString() : '-'], ['Ended', session.endedAt ? new Date(session.endedAt).toLocaleString() : 'Still live'], ['Students connected', rows.length]],
+    columns: ['Student', 'First join', 'Last leave', 'Joins', 'Total minutes', 'Intervals'],
+    rows: rows.map((r) => [
       r.student.name || r.student.email,
       new Date(r.firstJoin).toLocaleTimeString(),
-      r.joins,
-      fmtDuration(r.totalMs),
-      r.intervals.map((i) => `${new Date(i.joinedAt).toLocaleTimeString()} - ${i.leftAt ? new Date(i.leftAt).toLocaleTimeString() : 'connected'}`).join('\n'),
+      r.intervals.at(-1)?.leftAt ? new Date(r.intervals.at(-1).leftAt).toLocaleTimeString() : 'connected',
+      r.joins, Math.round(r.totalMs / 60000),
+      r.intervals.map((i) => `${new Date(i.joinedAt).toLocaleTimeString()} - ${i.leftAt ? new Date(i.leftAt).toLocaleTimeString() : 'now'} (${fmtDuration(i.ms)})`).join('\n'),
     ]),
-    styles: { fontSize: 9 },
-    headStyles: { fillColor: [30, 41, 59] },
+    note: 'Connection history only. It does not prove attention or physical presence.',
   })
-  doc.setFontSize(8)
-  doc.text('Connection history only. It does not prove attention or physical presence.', 14, doc.internal.pageSize.height - 10)
-  doc.save('participation.pdf')
 }

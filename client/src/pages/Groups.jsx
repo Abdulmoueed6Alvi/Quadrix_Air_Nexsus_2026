@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+﻿import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Download, FileText, Loader2, Lock, LogOut, MessagesSquare, Paperclip, Plus, Send, Trash2, UserMinus, UserPlus, Users } from 'lucide-react'
 import { toast } from 'sonner'
@@ -15,9 +15,10 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { Empty, ErrorBox, Loading, PageHeader } from '@/components/common'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Empty, ErrorBox, initials, Loading, PageHeader } from '@/components/common'
 
-const sel = 'w-full rounded-md border bg-background px-2 py-1.5 text-sm'
+const sel = 'h-11 w-full rounded-md border bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
 /* ---------- admin: faculty group ---------- */
 function NewFacultyGroup({ faculty, onCreated }) {
@@ -122,7 +123,7 @@ function Discover({ onJoined }) {
       <CardContent className="grid gap-2 md:grid-cols-2">
         {data.map((g) => (
           <div key={g._id} className="flex items-center justify-between gap-2 rounded-lg border p-3">
-            <div className="min-w-0"><p className="truncate font-medium">{g.name}</p><p className="truncate text-xs text-muted-foreground">{g.class?.title} · {g.memberCount} members</p></div>
+            <div className="min-w-0"><p className="truncate font-medium">{g.name}</p><p className="truncate text-xs text-muted-foreground">{g.class?.title} Â· {g.memberCount} members</p></div>
             <Button size="sm" onClick={() => join(g._id)}><UserPlus /> Join</Button>
           </div>
         ))}
@@ -204,20 +205,21 @@ function GroupView({ group, faculty, onChanged }) {
             <CardTitle>{group.name}</CardTitle>
             <Badge variant="secondary">{group.kind === 'class' ? group.class?.title : 'Faculty'}</Badge>
           </div>
-          <CardDescription className="flex items-center gap-1"><Lock className="size-3" /> {group.description || (group.kind === 'class' ? 'Class discussion' : 'Faculty announcements')} · messages are encrypted at rest</CardDescription>
+          <CardDescription className="flex items-center gap-1"><Lock className="size-3" /> {group.description || (group.kind === 'class' ? 'Class discussion' : 'Teacher announcements')} Â· messages are encrypted at rest</CardDescription>
         </CardHeader>
         <CardContent className="flex min-h-0 flex-1 flex-col">
           <div className="flex-1 space-y-3 overflow-y-auto pr-1">
             {loading ? <Loading /> : !messages?.length ? <p className="text-sm text-muted-foreground">No messages yet. Say hello.</p> : messages.map((m) => {
               const mine = m.sender === user._id
               return (
-                <div key={m._id} className={`group/msg flex ${mine ? 'justify-end' : ''}`}>
-                  <div className={`max-w-[85%] rounded-lg border p-3 ${mine ? 'bg-primary/5' : ''}`}>
+                <div key={m._id} className={`group/msg fade-in flex items-end gap-2 ${mine ? 'flex-row-reverse' : ''}`}>
+                  <Avatar className="size-8"><AvatarFallback className="text-[11px]">{initials(mine ? user.name : m.senderName)}</AvatarFallback></Avatar>
+                  <div className={`max-w-[80%] rounded-lg border px-3 py-2.5 shadow-xs ${mine ? 'rounded-br-sm border-primary/20 bg-primary-soft' : 'rounded-bl-sm bg-card'}`}>
                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
                       <span className="font-medium text-foreground">{mine ? 'You' : m.senderName}</span>
                       {m.senderRole && m.senderRole !== 'student' && <Badge variant="outline" className="h-4 px-1 text-[10px] capitalize">{m.senderRole === 'faculty' ? 'teacher' : m.senderRole}</Badge>}
                       <span>{fmtDate(m.createdAt)}</span>
-                      {!m.deleted && (mine || manager) && <button className="ml-auto opacity-0 transition-opacity group-hover/msg:opacity-100 focus:opacity-100" aria-label="Remove message" onClick={() => removeMessage(m._id)}><Trash2 className="size-3.5" /></button>}
+                      {!m.deleted && (mine || manager) && <button className="-my-1 ml-auto flex size-7 items-center justify-center rounded-md hover:bg-muted hover:text-danger sm:opacity-0 sm:transition-opacity sm:group-hover/msg:opacity-100 sm:focus:opacity-100" aria-label="Remove message" onClick={() => removeMessage(m._id)}><Trash2 className="size-3.5" /></button>}
                     </div>
                     {m.deleted ? <p className="mt-1 text-sm italic text-muted-foreground">Message removed</p> : (
                       <>
@@ -253,7 +255,7 @@ function GroupView({ group, faculty, onChanged }) {
             const isMgr = group.managers.some((x) => x._id === m._id) || (group.kind === 'class' && group.class?.faculty === m._id)
             return (
               <div key={m._id} className="flex items-center justify-between gap-2">
-                <span className="truncate">{m.name || m.email}{isMgr && <span className="text-xs text-primary"> · {group.kind === 'class' ? 'teacher' : 'manager'}</span>}</span>
+                <span className="truncate">{m.name || m.email}{isMgr && <span className="text-xs text-primary"> Â· {group.kind === 'class' ? 'teacher' : 'manager'}</span>}</span>
                 {canManageMembers && m._id !== user._id && !(group.kind === 'class' && isMgr) && (
                   <span className="flex">
                     {group.kind === 'faculty' && !isMgr && <Button variant="ghost" size="sm" onClick={() => makeManager(m._id)}>Manager</Button>}

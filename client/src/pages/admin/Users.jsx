@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { UserPlus } from 'lucide-react'
+﻿import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { Search, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, errMsg, fmtDate } from '@/lib/api'
 import { useApi } from '@/lib/hooks'
@@ -10,9 +11,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { ErrorBox, Loading, PageHeader, StatusBadge } from '@/components/common'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { ErrorBox, initials, Loading, NoResults, PageHeader, StatusBadge } from '@/components/common'
 
-const sel = 'rounded-md border bg-background px-2 py-1.5 text-sm'
+const sel = 'h-11 rounded-md border bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
 function InviteDialog({ onDone }) {
   const [open, setOpen] = useState(false)
@@ -39,7 +41,7 @@ function InviteDialog({ onDone }) {
             <div className="space-y-2"><Label htmlFor="in">Name</Label><Input id="in" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
             <div className="space-y-2"><Label htmlFor="ir">Role</Label>
               <select id="ir" className={sel + ' w-full'} value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>
-                <option value="faculty">Faculty</option><option value="student">Student</option><option value="admin">Admin</option>
+                <option value="faculty">Teacher</option><option value="student">Student</option><option value="admin">Admin</option>
               </select>
             </div>
             <div className="space-y-2"><Label htmlFor="idp">Department</Label><Input id="idp" value={f.department} onChange={(e) => setF({ ...f, department: e.target.value })} /></div>
@@ -55,8 +57,9 @@ function InviteDialog({ onDone }) {
 export default function AdminUsers() {
   const { user: me } = useAuth()
   const [role, setRole] = useState('')
-  const [status, setStatus] = useState('')
-  const [q, setQ] = useState('')
+  const [params] = useSearchParams()
+  const [status, setStatus] = useState(params.get('status') || '')
+  const [q, setQ] = useState(params.get('q') || '')
   const qs = new URLSearchParams(Object.entries({ role, status }).filter(([, v]) => v)).toString()
   const { data, loading, error, reload } = useApi('/admin/users' + (qs ? '?' + qs : ''))
   async function update(id, body) {
@@ -67,8 +70,9 @@ export default function AdminUsers() {
     <div>
       <PageHeader title="Users" subtitle="Add users, assign roles and manage account status."><InviteDialog onDone={reload} /></PageHeader>
       <div className="mb-4 flex flex-wrap gap-2">
-        <Input placeholder="Search name, email, department" value={q} onChange={(e) => setQ(e.target.value)} className="max-w-xs" aria-label="Search users" />
-        <select className={sel} value={role} onChange={(e) => setRole(e.target.value)} aria-label="Filter by role"><option value="">All roles</option><option value="admin">Admin</option><option value="faculty">Faculty</option><option value="student">Student</option></select>
+        <div className="relative w-full sm:w-72"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input placeholder="Search name, email, department" value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" aria-label="Search users" /></div>
+        <select className={sel} value={role} onChange={(e) => setRole(e.target.value)} aria-label="Filter by role"><option value="">All roles</option><option value="admin">Admin</option><option value="faculty">Teacher</option><option value="student">Student</option></select>
+        <span className="ml-auto self-center text-sm text-muted-foreground" aria-live="polite">{rows.length} {rows.length === 1 ? 'user' : 'users'}</span>
         <select className={sel} value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by status"><option value="">All statuses</option><option value="active">Active</option><option value="pending">Pending</option><option value="invited">Invited</option><option value="suspended">Suspended</option></select>
       </div>
       <ErrorBox error={error} onRetry={reload} />
@@ -79,13 +83,13 @@ export default function AdminUsers() {
             <TableBody>
               {rows.map((u) => (
                 <TableRow key={u._id}>
-                  <TableCell><p className="font-medium">{u.name || '-'}</p><p className="text-xs text-muted-foreground">{u.email}</p></TableCell>
+                  <TableCell><div className="flex items-center gap-3"><Avatar><AvatarFallback>{initials(u.name || u.email)}</AvatarFallback></Avatar><div className="min-w-0"><p className="font-medium">{u.name || '-'}</p><p className="truncate text-xs text-muted-foreground">{u.email}</p></div></div></TableCell>
                   <TableCell>
                     <select className={sel} value={u.role} disabled={u._id === me._id} onChange={(e) => update(u._id, { role: e.target.value })} aria-label={`Role of ${u.email}`}>
-                      <option value="admin">admin</option><option value="faculty">faculty</option><option value="student">student</option>
+                      <option value="admin">Admin</option><option value="faculty">Teacher</option><option value="student">Student</option>
                     </select>
                   </TableCell>
-                  <TableCell className="text-sm">{[u.department, u.campus].filter(Boolean).join(' · ') || '-'}</TableCell>
+                  <TableCell className="text-sm">{[u.department, u.campus].filter(Boolean).join(' Â· ') || '-'}</TableCell>
                   <TableCell><StatusBadge status={u.status} /></TableCell>
                   <TableCell className="text-xs">{fmtDate(u.createdAt)}</TableCell>
                   <TableCell className="text-right">
@@ -99,7 +103,7 @@ export default function AdminUsers() {
               ))}
             </TableBody>
           </Table>
-          {!rows.length && <p className="p-6 text-center text-sm text-muted-foreground">No users match.</p>}
+          {!rows.length && <div className="p-4"><NoResults query={q || status || role} onClear={() => { setQ(''); setStatus(''); setRole('') }} /></div>}
         </CardContent></Card>
       )}
     </div>

@@ -30,7 +30,7 @@ function DomainList({ type, list, reload }) {
       </CardHeader>
       <CardContent className="space-y-3">
         <form onSubmit={add} className="flex gap-2">
-          <Input required placeholder={type === 'student' ? 'au.std.aumc.pk' : 'au.edu.pk'} value={domain} onChange={(e) => setDomain(e.target.value)} aria-label={`New ${type} domain`} />
+          <Input required placeholder={type === 'student' ? 'student.example.edu' : 'example.edu'} value={domain} onChange={(e) => setDomain(e.target.value)} aria-label={`New ${type} domain`} />
           <Button type="submit"><Plus /> Add</Button>
         </form>
         {list.length === 0 ? <p className="text-sm text-muted-foreground">No {type} domains yet.</p> : list.map((d) => (
