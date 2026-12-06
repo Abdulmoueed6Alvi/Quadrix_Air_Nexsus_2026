@@ -35,6 +35,7 @@ async function sessionAccess(user, sessionId) {
 function ownerOnly(a) {
   if (!a.isOwner) throw new HttpError(403, 'Only the class faculty can do this')
 }
+const LATE_AFTER_MS = 10 * 60_000
 const code6 = () => crypto.randomBytes(4).toString('hex').slice(0, 6).toUpperCase()
 const io = (req) => req.app.get('io')
 
@@ -214,14 +215,18 @@ r.post('/attendance/mark', role('student'), async (req, res) => {
   if (w.expiresAt < new Date()) throw new HttpError(410, 'This attendance window has expired')
   const en = await Enrollment.findOne({ class: w.class, student: req.user._id, status: 'enrolled' })
   if (!en) throw new HttpError(403, 'You are not enrolled in this class')
+  // 0-10 minutes after the class started = present, later = late
+  const session = await Session.findById(w.session)
+  const started = (session?.startedAt || session?.startsAt)?.getTime()
+  const status = started && Date.now() - started > LATE_AFTER_MS ? 'late' : 'present'
   try {
-    await Attendance.create({ session: w.session, class: w.class, student: req.user._id, status: 'present', method: 'qr' })
+    await Attendance.create({ session: w.session, class: w.class, student: req.user._id, status, method: 'qr' })
   } catch (e) {
     if (e.code === 11000) throw new HttpError(409, 'Your attendance is already recorded for this session')
     throw e
   }
   const cls = await Class.findById(w.class)
-  res.status(201).json({ ok: true, className: cls?.title })
+  res.status(201).json({ ok: true, className: cls?.title, status, sessionTitle: session?.title, at: new Date() })
 })
 
 // attendance list for one session: every enrolled student with their status
@@ -263,9 +268,11 @@ async function summaryFor(classId, threshold = 75) {
     Attendance.find({ class: classId, session: { $in: windows } }),
   ])
   const students = enrolled.map((e) => {
-    const present = records.filter((x) => String(x.student) === String(e.student._id) && x.status !== 'absent').length
+    const mine = records.filter((x) => String(x.student) === String(e.student._id))
+    const present = mine.filter((x) => x.status !== 'absent').length // attended (on time or late)
+    const late = mine.filter((x) => x.status === 'late').length
     const pct = conducted ? Math.round((present / conducted) * 100) : 0
-    return { student: e.student, present, absent: conducted - present, percentage: pct, below: conducted > 0 && pct < threshold }
+    return { student: e.student, present, late, onTime: present - late, absent: conducted - present, percentage: pct, below: conducted > 0 && pct < threshold }
   })
   return { sessions: conducted, threshold, students }
 }
@@ -361,6 +368,31 @@ r.get('/overview', role('faculty'), async (req, res) => {
     Session.countDocuments({ class: { $in: ids }, status: 'live' }),
   ])
   res.json({ classes: classes.length, students: students.length, sessions, live })
+})
+
+// attendance per class for dashboards and reports: admin = all classes, faculty = own, student = own record
+r.get('/analytics/attendance', async (req, res) => {
+  const u = req.user
+  const threshold = Number(req.query.threshold) || 75
+  let classes
+  if (u.role === 'admin') classes = await Class.find().select('title course section faculty')
+  else if (u.role === 'faculty') classes = await Class.find({ faculty: u._id }).select('title course section faculty')
+  else classes = await Class.find({ _id: { $in: await Enrollment.distinct('class', { student: u._id, status: 'enrolled' }) } }).select('title course section faculty')
+  const out = []
+  for (const c of classes) {
+    const s = await summaryFor(c._id, threshold)
+    const rows = u.role === 'student' ? s.students.filter((x) => String(x.student._id) === String(u._id)) : s.students
+    const sum = (k) => rows.reduce((t, x) => t + x[k], 0)
+    const possible = s.sessions * rows.length
+    out.push({
+      class: { _id: c._id, title: c.title, course: c.course, section: c.section },
+      sessions: s.sessions, students: rows.length,
+      onTime: sum('onTime'), late: sum('late'), absent: sum('absent'),
+      percentage: possible ? Math.round((sum('present') / possible) * 100) : null,
+      low: u.role === 'student' ? [] : rows.filter((x) => x.below).map((x) => ({ student: x.student, percentage: x.percentage, late: x.late, absent: x.absent })),
+    })
+  }
+  res.json({ threshold, classes: out })
 })
 
 // short AI explanation of attendance patterns (assistance only)

@@ -84,6 +84,8 @@ try {
   r = await api('fac','GET',`/sessions/${ses._id}/attendance`); check('attendance list has both students', r.s===200 && r.j.length===2 && r.j.find(x=>x.student.email===E.s1).status==='present' && r.j.find(x=>x.student.email===E.s2).status==='late')
   r = await api('fac','GET',`/classes/${cls._id}/attendance-summary`); check('summary: 1 session, 100%', r.s===200 && r.j.sessions===1 && r.j.students.every(x=>x.percentage===100), JSON.stringify(r.j).slice(0,150))
   r = await api('s1','GET',`/classes/${cls._id}/my-attendance`); check('student sees own attendance', r.s===200 && r.j.percentage===100)
+  r = await api('fac','GET','/analytics/attendance'); check('analytics: per-class on-time / late split', r.s===200 && r.j.classes[0].onTime===1 && r.j.classes[0].late===1 && r.j.classes[0].percentage===100, JSON.stringify(r.j).slice(0,160))
+  r = await api('s1','GET','/analytics/attendance'); check('analytics: student sees only own record', r.s===200 && r.j.classes[0].students===1 && r.j.classes[0].low.length===0)
   r = await api('fac','POST',`/classes/${cls._id}/ai-insight`); check('AI/rule insight returns text', r.s===200 && r.j.text?.length>10, JSON.stringify(r.j).slice(0,100))
 
   r = await api('fac','POST',`/classes/${cls._id}/resources`,{title:'Week 1 slides',topic:'Week 1',url:'https://res.cloudinary.com/demo/raw/upload/sample.pdf'}); check('faculty publishes resource', r.s===201)
